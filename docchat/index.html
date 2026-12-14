@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DocChat</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 16px; color: #111; }
+  h1 { margin-bottom: 4px; } .muted { color: #666; }
+  section { border: 1px solid #ddd; border-radius: 10px; padding: 16px; margin: 16px 0; }
+  input[type=text] { width: 75%; padding: 8px; } button { padding: 8px 14px; cursor: pointer; }
+  #answer { white-space: pre-wrap; line-height: 1.5; }
+  .src { font-size: 13px; background: #f6f6f6; border-radius: 6px; padding: 8px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<h1>DocChat</h1>
+<p class="muted">Upload PDFs, then ask questions. Answers cite the page they came from.</p>
+
+<section>
+  <input type="file" id="pdf" accept="application/pdf">
+  <button onclick="upload()">Upload</button>
+  <div id="status" class="muted"></div>
+</section>
+
+<section>
+  <input type="text" id="q" placeholder="Ask a question about your documents"
+         onkeydown="if (event.key === 'Enter') ask()">
+  <button onclick="ask()">Ask</button>
+  <p id="answer"></p>
+  <div id="sources"></div>
+</section>
+
+<script>
+async function upload() {
+  const file = document.getElementById('pdf').files[0];
+  if (!file) return;
+  const status = document.getElementById('status');
+  status.textContent = 'Reading and indexing…';
+  const form = new FormData(); form.append('file', file);
+  const res = await fetch('/documents', { method: 'POST', body: form });
+  const data = await res.json();
+  status.textContent = res.ok ? `Added ${data.chunks_added} chunks from ${data.file}.` : data.detail;
+}
+async function ask() {
+  const question = document.getElementById('q').value;
+  const out = document.getElementById('answer'), list = document.getElementById('sources');
+  out.textContent = 'Thinking…'; list.innerHTML = '';
+  const res = await fetch('/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                     body: JSON.stringify({ question }) });
+  const data = await res.json();
+  if (!res.ok) { out.textContent = data.detail; return; }
+  out.textContent = data.answer;
+  for (const s of data.sources) {
+    const div = document.createElement('div'); div.className = 'src';
+    div.textContent = `[${s.n}] ${s.file}, page ${s.page}: ${s.excerpt}…`;
+    list.appendChild(div);
+  }
+}
+</script>
+</body>
+</html>
