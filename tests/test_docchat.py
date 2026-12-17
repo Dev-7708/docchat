@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,8 +8,11 @@ from reportlab.pdfgen import canvas
 from docchat import api, rag
 from docchat.ingest import (Chunk, UnreadablePDF, add_chunks, get_collection, ingest_pdf, list_documents,
                             read_pdf, split_pages)
+from docchat.rerank import best_first
 from evals.make_handbook import build
-from evals.run_retrieval import evaluate, first_correct_rank, summarise
+from evals.keyword import bm25_ranking, fuse
+from evals.run_answers import check
+from evals.run_retrieval import evaluate, first_correct_rank, load_questions, summarise
 
 ROOT = Path(__file__).parent.parent
 SAMPLE = ROOT / "sample_docs" / "leave_policy.pdf"
@@ -166,8 +168,29 @@ def test_retrieval_metrics():
 
 
 def test_retrieval_quality_does_not_regress(tmp_path):
-    """Guards the default settings: the right page is in the top 3 for at least 90% of questions."""
-    questions = json.loads((ROOT / "evals" / "questions.json").read_text(encoding="utf-8"))
+    """Guards the default settings on both question sets."""
     pages = read_pdf(build(tmp_path / "handbook.pdf"))
-    _, ranks = evaluate(pages, questions, size=800, overlap=120)
-    assert summarise(ranks)["hit@3"] >= 0.9
+    for name in ("questions.json", "questions_heldout.json"):
+        scores = summarise(evaluate(pages, load_questions(name)))
+        assert scores["hit@1"] >= 0.75 and scores["hit@3"] >= 0.9
+
+
+def test_reranker_moves_the_best_passage_to_the_top():
+    passages = ["The office cafeteria serves lunch from noon.", "Resigning staff must give 30 days of notice."]
+    assert best_first("How long is the notice period?", passages) == [1, 0]
+
+
+def test_keyword_search_and_rank_fusion():
+    assert bm25_ranking("vpn laptop", ["sick leave", "use the vpn on a laptop", "a laptop"]) == [1, 2]
+    assert fuse([0, 1, 2], [1, 2]) == [1, 2, 0]
+
+
+def test_answer_checks():
+    sources = [rag.Source(1, "h.pdf", 5, "text", 0.1)]
+    case = {"page": 5, "facts": ["60", "30"]}
+    assert all(check(rag.Answer("60 days, or 30 [1].", sources), case).values())
+    wrong = check(rag.Answer("300 days [9].", sources, [9]), case)
+    assert not any(wrong.values())
+    unanswerable = {"page": None, "facts": []}
+    assert all(check(rag.Answer("I couldn\u2019t find that in the documents.", sources), unanswerable).values())
+    assert not any(check(rag.Answer("Smart casual [1].", sources), unanswerable).values())
