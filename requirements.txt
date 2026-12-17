@@ -1,8 +1,9 @@
 anthropic==2.20.0
 chromadb==1.5.9
 fastapi==0.168.0
+fastembed==0.10.0
 langchain-text-splitters==1.2.0
 pypdf==7.3.1
 python-multipart==0.0.34
-tokenizers==0.23.3  # used by chromadb; version 1.0.0 breaks its embedding model
+tokenizers==0.23.3  # used by chromadb and fastembed; version 1.0.0 breaks chromadb
 uvicorn==0.56.0

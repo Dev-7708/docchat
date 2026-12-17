@@ -7,7 +7,10 @@ from dataclasses import dataclass, field
 
 import anthropic
 
+from .rerank import best_first
+
 MODEL = os.environ.get("DOCCHAT_MODEL", "claude-opus-5-5")
+CANDIDATES = 10  # how many vector search results the reranker looks at
 EFFORT = os.environ.get("DOCCHAT_EFFORT", "low")  # Q&A over short context does well at low effort
 
 SYSTEM_PROMPT = """You answer questions using only the numbered sources provided.
@@ -36,16 +39,18 @@ class Answer:
     invalid_citations: list[int] = field(default_factory=list)  # cited numbers that match no source
 
 
-def retrieve(collection, question: str, k: int = 4) -> list[Source]:
-    """Return the k chunks whose embeddings are closest to the question."""
-    if collection.count() == 0:
+def retrieve(collection, question: str, k: int = 4, rerank: bool = True) -> list[Source]:
+    """Return the k most relevant chunks: vector search finds candidates, then a reranker orders them."""
+    total = collection.count()
+    if total == 0:
         return []
-    result = collection.query(query_texts=[question], n_results=min(k, collection.count()))
-    return [
-        Source(number=i, source=meta["source"], page=meta["page"], text=doc, distance=dist)
-        for i, (doc, meta, dist) in enumerate(
-            zip(result["documents"][0], result["metadatas"][0], result["distances"][0]), start=1)
-    ]
+    wanted = max(k, CANDIDATES) if rerank else k
+    result = collection.query(query_texts=[question], n_results=min(wanted, total))
+    found = list(zip(result["documents"][0], result["metadatas"][0], result["distances"][0]))
+    if rerank:
+        found = [found[i] for i in best_first(question, [text for text, _, _ in found])]
+    return [Source(number=n, source=meta["source"], page=meta["page"], text=text, distance=distance)
+            for n, (text, meta, distance) in enumerate(found[:k], start=1)]
 
 
 def build_prompt(question: str, sources: list[Source]) -> str:
