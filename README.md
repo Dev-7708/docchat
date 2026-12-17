@@ -8,9 +8,9 @@ model is told to say so rather than guess.
 
 **Highlights**
 
-- **Measured, not assumed:** the correct page is in the top 3 results for 97% of 35 test questions ([results](#retrieval-quality)).
+- **Measured, not assumed:** adding a reranker raised first-place accuracy from 71% to 83% on questions it was not tuned on ([results](#search-quality)).
 - **Checkable answers:** every claim links to its source file and page, and citations to sources that don't exist are flagged.
-- **Local search:** embeddings run on your machine. Only the question and the few matching passages go to the Claude API.
+- **Local search:** embeddings and reranking run on your machine. Only the question and the few matching passages go to the Claude API.
 - **Three ways to use it:** web page, REST API and command line.
 
 ## How it works
@@ -18,8 +18,8 @@ model is told to say so rather than guess.
 ```mermaid
 flowchart LR
     A[PDF] --> B[Text per page<br>pypdf] --> C[Overlapping chunks<br>LangChain] --> D[(ChromaDB<br>local embeddings)]
-    Q[Question] --> E[Find top 4 chunks<br>cosine similarity]
-    D --> E --> F[Numbered sources<br>+ question] --> G[Claude] --> H[Check citations] --> I[Answer with<br>page numbers]
+    Q[Question] --> E[Find 10 candidates<br>vector search]
+    D --> E --> R[Keep best 4<br>cross-encoder reranker] --> F[Numbered sources<br>+ question] --> G[Claude] --> H[Check citations] --> I[Answer with<br>page numbers]
 ```
 
 ## Quick start
@@ -34,7 +34,7 @@ export ANTHROPIC_API_KEY=your-key
 python -m docchat serve        # open http://127.0.0.1:8000
 ```
 
-The first upload downloads a small embedding model (about 80 MB); after that, search runs offline.
+On first use, two small models are downloaded (about 80 MB each). After that, search runs offline.
 
 Or use the command line with the sample PDF:
 
@@ -52,31 +52,40 @@ python -m docchat ask "What is the notice period if I resign?"
 Interactive API docs are at `/docs`. To change the model, set `DOCCHAT_MODEL` (default `claude-opus-5-5`)
 or `DOCCHAT_EFFORT` (default `low`).
 
-## Retrieval quality
+## Search quality
 
-If retrieval misses the right passage, the model cannot answer correctly, so it is tested separately.
-The test set has 35 questions about a fictional 12-page handbook. Most are worded differently from the
-text ("If I quit, how long do I have to keep working?" for "notice period"), and topics overlap on purpose.
+If search misses the right passage, the model cannot answer correctly, so search is tested separately.
+The questions are about a fictional 12-page handbook whose topics overlap on purpose. Most are worded
+differently from the text, such as "If I quit, how long do I have to keep working?" for "notice period".
 
-| Chunk size | Overlap | Chunks | hit@1 | hit@3 | hit@5 | MRR |
-|---|---|---|---|---|---|---|
-| 200 | 30 | 47 | 83% | 94% | 94% | 0.88 |
-| 400 | 60 | 24 | 86% | 91% | 100% | 0.91 |
-| **800 (default)** | 120 | 12 | 83% | 97% | 97% | 0.89 |
+Settings were chosen on 35 tuning questions, then checked on 24 held-out questions written beforehand.
 
-*hit@k: the correct page is among the top k chunks. MRR: average of 1/rank of the first correct chunk.*
+| Search method | Tuning hit@1 | Tuning hit@3 | Held-out hit@1 | Held-out hit@3 |
+|---|---|---|---|---|
+| Keyword (BM25) | 31% | 63% | 54% | 75% |
+| Hybrid (keyword + vector) | 63% | 77% | 71% | 88% |
+| Vector | 83% | 97% | 71% | 96% |
+| **Vector + reranker (used)** | **91%** | **100%** | **83%** | **100%** |
 
-**What this shows:** the three sizes perform similarly on a set this small, where one question is worth
-about 3 points. The misses are more useful. "What do I earn for recommending a friend for a job?" fails
-because the answer is one sentence on a page about probation. Combining keyword and semantic search, or
-adding a reranker, would be the next thing to try.
+*hit@k: the correct page is among the top k chunks.*
+
+**What I learned**
+
+- **Hybrid search did not help here.** It is often recommended, but people rarely use the handbook's own words, so keyword matches pulled wrong pages up. It may still help with documents full of codes or product names.
+- **Reranking helped on both sets.** It costs about 0.15 seconds per question on a laptop.
+- **These are small tests.** On the held-out set, one question is worth about 4 points, and the gain in hit@1 is 3 questions (17 to 20 of 24). With only 12 chunks, a high hit@3 is also easier to reach than in a large collection.
 
 Reproduce it (no API key needed):
 
 ```bash
 pip install -r requirements-dev.txt
-python -m evals.run_retrieval
+python -m evals.run_retrieval      # also compares chunk sizes
 ```
+
+## Answer quality
+
+`python -m evals.run_answers` scores Claude's full answers on 16 questions: are the facts right, is the
+correct page cited, and does it decline the 4 questions the handbook doesn't cover? It needs an API key.
 
 ## Design decisions
 
@@ -91,11 +100,11 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-15 tests cover chunking, re-uploads, damaged and scanned PDFs, citations, API errors and retrieval quality.
+18 tests cover chunking, re-uploads, damaged and scanned PDFs, citations, API errors, reranking and search quality.
 They use a fake Claude client, so they need no API key. GitHub Actions runs them on every push.
 
 ## Limitations
 
 - Scanned PDFs are rejected because there is no OCR.
-- Answer quality is not scored automatically yet; only retrieval is.
+- Answer scoring uses simple rules, so it can miss a wrong statement that sits next to a correct fact.
 - There are no user accounts. The app is meant to run locally, not on the public internet.
