@@ -3,3 +3,8 @@
 __pycache__/
 *.pyc
 .env
+
+# local data
+evals/handbook.pdf
+.DS_Store
+.pytest_cache/

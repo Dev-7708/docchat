@@ -2,8 +2,8 @@
 import argparse
 from pathlib import Path
 
-from .ingest import get_collection, ingest_pdf
-from .rag import answer
+from .ingest import UnreadablePDF, get_collection, ingest_pdf
+from .rag import MissingCredentials, answer
 
 
 def main() -> None:
@@ -26,18 +26,20 @@ def main() -> None:
     collection = get_collection()
     if args.command == "ingest":
         for path in args.files:
-            print(f"{path.name}: {ingest_pdf(path, collection)} chunks")
+            try:
+                print(f"{path.name}: {ingest_pdf(path, collection)} chunks")
+            except (UnreadablePDF, FileNotFoundError) as exc:
+                raise SystemExit(f"Error: {exc}")
     else:
         try:
             result = answer(collection, args.question, k=args.k)
-        except TypeError as exc:
-            if "authentication" not in str(exc):
-                raise
-            raise SystemExit("No Claude API credentials found. Run `ant auth login`, "
-                             "or set ANTHROPIC_API_KEY, then try again.")
+        except MissingCredentials as exc:
+            raise SystemExit(str(exc))
         print(result.text, "\n")
         for s in result.sources:
             print(f"  [{s.number}] {s.source}, page {s.page}  (distance {s.distance:.3f})")
+        if result.invalid_citations:
+            print(f"  Warning: the answer cites sources that do not exist: {result.invalid_citations}")
 
 
 if __name__ == "__main__":

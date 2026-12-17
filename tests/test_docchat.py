@@ -1,13 +1,19 @@
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from reportlab.pdfgen import canvas
 
 from docchat import api, rag
-from docchat.ingest import Chunk, add_chunks, get_collection, ingest_pdf, split_pages
+from docchat.ingest import (Chunk, UnreadablePDF, add_chunks, get_collection, ingest_pdf, list_documents,
+                            read_pdf, split_pages)
+from evals.make_handbook import build
+from evals.run_retrieval import evaluate, first_correct_rank, summarise
 
-SAMPLE = Path(__file__).parent.parent / "sample_docs" / "leave_policy.pdf"
+ROOT = Path(__file__).parent.parent
+SAMPLE = ROOT / "sample_docs" / "leave_policy.pdf"
 
 
 class FakeClaude:
@@ -93,3 +99,75 @@ def test_api_upload_and_ask(monkeypatch, collection):
     res = web.post("/ask", json={"question": "How many leave days?"})
     assert res.status_code == 200 and res.json()["sources"]
     assert web.post("/documents", files={"file": ("notes.txt", b"x", "text/plain")}).status_code == 400
+
+
+def make_pdf(path, text):
+    pdf = canvas.Canvas(str(path))
+    if text:
+        pdf.drawString(60, 700, text)
+    pdf.showPage()
+    pdf.save()
+    return path
+
+
+def test_updated_pdf_replaces_its_old_chunks(collection, tmp_path):
+    add_chunks(collection, [Chunk("Lunch is at noon.", "other.pdf", 1)])
+    ingest_pdf(make_pdf(tmp_path / "policy.pdf", "Leave is 24 days."), collection)
+    ingest_pdf(make_pdf(tmp_path / "policy.pdf", "Leave is 30 days."), collection)
+    texts = collection.get()["documents"]
+    assert sorted(texts) == ["Leave is 30 days.", "Lunch is at noon."]
+    assert list_documents(collection) == {"other.pdf": 1, "policy.pdf": 1}
+
+
+def test_damaged_and_scanned_pdfs_are_rejected(collection, tmp_path):
+    damaged = tmp_path / "damaged.pdf"
+    damaged.write_bytes(b"not a pdf")
+    with pytest.raises(UnreadablePDF, match="could not be read"):
+        ingest_pdf(damaged, collection)
+    with pytest.raises(UnreadablePDF, match="no text"):
+        ingest_pdf(make_pdf(tmp_path / "scan.pdf", ""), collection)
+    assert collection.count() == 0
+
+
+def test_citations_to_missing_sources_are_flagged(collection):
+    add_chunks(collection, [Chunk("Employees receive 24 days of leave.", "policy.pdf", 2)])
+    result = rag.answer(collection, "q", client=FakeClaude(reply="24 days [1], or 30 [7]."))
+    assert result.invalid_citations == [7]
+
+
+def test_missing_credentials_give_a_clear_error(collection):
+    def create(**kwargs):
+        raise TypeError("Could not resolve authentication method.")
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    add_chunks(collection, [Chunk("text", "a.pdf", 1)])
+    with pytest.raises(rag.MissingCredentials):
+        rag.answer(collection, "q", client=client)
+
+
+def test_api_rejects_bad_input(monkeypatch, collection):
+    monkeypatch.setattr(api, "collection", collection)
+    monkeypatch.setattr(api, "MAX_UPLOAD_BYTES", 100)
+    web = TestClient(api.app)
+
+    def upload(data):
+        return web.post("/documents", files={"file": ("a.pdf", data, "application/pdf")}).status_code
+
+    assert upload(b"not a pdf") == 422
+    assert upload(b"x" * 101) == 413
+    assert web.post("/ask", json={"question": "  "}).status_code == 400
+    assert web.post("/ask", json={"question": "leave?", "k": 0}).status_code == 422
+    assert web.get("/documents").json() == []
+
+
+def test_retrieval_metrics():
+    assert first_correct_rank([4, 2, 2], 2) == 2 and first_correct_rank([4], 2) is None
+    scores = summarise([1, 2, None, 1])
+    assert scores["hit@1"] == 0.5 and scores["hit@3"] == 0.75 and scores["mrr"] == 0.625
+
+
+def test_retrieval_quality_does_not_regress(tmp_path):
+    """Guards the default settings: the right page is in the top 3 for at least 90% of questions."""
+    questions = json.loads((ROOT / "evals" / "questions.json").read_text(encoding="utf-8"))
+    pages = read_pdf(build(tmp_path / "handbook.pdf"))
+    _, ranks = evaluate(pages, questions, size=800, overlap=120)
+    assert summarise(ranks)["hit@3"] >= 0.9

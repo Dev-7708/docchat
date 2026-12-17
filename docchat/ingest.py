@@ -2,15 +2,21 @@
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 import chromadb
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 COLLECTION = "docchat"
 DEFAULT_DB_DIR = Path(".chroma")
+
+
+class UnreadablePDF(ValueError):
+    """The file is not a valid PDF, is password protected, or has no text to index."""
 
 
 @dataclass
@@ -27,12 +33,16 @@ class Chunk:
 
 def read_pdf(path: Path) -> list[tuple[int, str]]:
     """Return (page_number, text) for every page that has text."""
-    reader = PdfReader(str(path))
     pages = []
-    for number, page in enumerate(reader.pages, start=1):
-        text = (page.extract_text() or "").strip()
-        if text:
-            pages.append((number, text))
+    try:
+        for number, page in enumerate(PdfReader(str(path)).pages, start=1):
+            text = (page.extract_text() or "").strip()
+            if text:
+                pages.append((number, text))
+    except PyPdfError as exc:
+        raise UnreadablePDF(f"{path.name} could not be read. It may be damaged or password protected.") from exc
+    if not pages:
+        raise UnreadablePDF(f"{path.name} has no text. Scanned PDFs need OCR first.")
     return pages
 
 
@@ -68,6 +78,21 @@ def add_chunks(collection, chunks: list[Chunk]) -> int:
 
 
 def ingest_pdf(path: Path, collection) -> int:
-    """Read one PDF and add its chunks to the collection. Returns how many chunks were stored."""
+    """Index one PDF and return how many chunks it has.
+
+    If a file with the same name was indexed before, chunks that are no longer in it are removed,
+    so an updated document never leaves outdated answers behind.
+    """
     chunks = split_pages(read_pdf(path), source=path.name)
-    return add_chunks(collection, chunks)
+    old_ids = set(collection.get(where={"source": path.name}, include=[])["ids"])
+    added = add_chunks(collection, chunks)
+    stale = old_ids - {c.id for c in chunks}
+    if stale:
+        collection.delete(ids=list(stale))
+    return added
+
+
+def list_documents(collection) -> dict[str, int]:
+    """Return {file name: number of chunks} for everything in the collection."""
+    metadatas = collection.get(include=["metadatas"])["metadatas"]
+    return dict(sorted(Counter(m["source"] for m in metadatas).items()))
