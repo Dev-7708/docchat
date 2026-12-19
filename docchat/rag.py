@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import anthropic
@@ -64,13 +65,11 @@ def find_invalid_citations(text: str, sources: list[Source]) -> list[int]:
     return sorted(cited - {s.number for s in sources})
 
 
-def answer(collection, question: str, client: anthropic.Anthropic | None = None, k: int = 4) -> Answer:
-    sources = retrieve(collection, question, k=k)
-    if not sources:
-        return Answer("No documents have been added yet. Ingest a PDF first.")
+NO_DOCUMENTS = "No documents have been added yet. Ingest a PDF first."
 
-    client = client or anthropic.Anthropic()  # reads ANTHROPIC_API_KEY or an `ant auth login` profile
-    request = dict(
+
+def _request(question: str, sources: list[Source]) -> dict:
+    return dict(
         model=MODEL,
         max_tokens=4000,
         system=SYSTEM_PROMPT,
@@ -80,13 +79,52 @@ def answer(collection, question: str, client: anthropic.Anthropic | None = None,
         fallbacks="default",
         messages=[{"role": "user", "content": build_prompt(question, sources)}],
     )
-    try:
-        response = client.beta.messages.create(**request)
-    except TypeError as exc:  # the SDK raises TypeError when it finds no API key or login
-        if "authentication" not in str(exc):
-            raise
-        raise MissingCredentials("No Claude API credentials found. Set ANTHROPIC_API_KEY and try again.") from exc
-    if response.stop_reason == "refusal":
+
+
+def _explain(exc: TypeError) -> Exception:
+    """The SDK raises TypeError when it finds no API key or login; give that a clear message."""
+    if "authentication" not in str(exc):
+        return exc
+    return MissingCredentials("No Claude API credentials found. Set ANTHROPIC_API_KEY and try again.")
+
+
+def _finish(message, sources: list[Source]) -> Answer:
+    if message.stop_reason == "refusal":
         return Answer("The model declined to answer this question.", sources)
-    text = "".join(block.text for block in response.content if block.type == "text").strip()
+    text = "".join(block.text for block in message.content if block.type == "text").strip()
     return Answer(text, sources, find_invalid_citations(text, sources))
+
+
+def answer(collection, question: str, client: anthropic.Anthropic | None = None, k: int = 4) -> Answer:
+    sources = retrieve(collection, question, k=k)
+    if not sources:
+        return Answer(NO_DOCUMENTS)
+    client = client or anthropic.Anthropic()  # reads ANTHROPIC_API_KEY or an `ant auth login` profile
+    try:
+        message = client.beta.messages.create(**_request(question, sources))
+    except TypeError as exc:
+        raise _explain(exc) from exc
+    return _finish(message, sources)
+
+
+def stream_answer(collection, question: str, client: anthropic.Anthropic | None = None,
+                  k: int = 4) -> Iterator[tuple[str, object]]:
+    """Like answer(), but yields progress: ("sources", list), ("text", piece)..., then ("answer", Answer).
+
+    The final Answer is the one to keep: it has the checked citations, and replaces the text if the
+    model declined.
+    """
+    sources = retrieve(collection, question, k=k)
+    if not sources:
+        yield "answer", Answer(NO_DOCUMENTS)
+        return
+    yield "sources", sources
+    client = client or anthropic.Anthropic()
+    try:
+        with client.beta.messages.stream(**_request(question, sources)) as stream:
+            for piece in stream.text_stream:
+                yield "text", piece
+            message = stream.get_final_message()
+    except TypeError as exc:
+        raise _explain(exc) from exc
+    yield "answer", _finish(message, sources)

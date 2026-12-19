@@ -14,14 +14,16 @@
   h1 { margin: 0; font-size: 28px; } h2 { margin: 0 0 10px; font-size: 16px; }
   .muted { color: var(--muted); } .error { color: var(--error); }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin: 18px 0; }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; }
-  input { font: inherit; color: inherit; min-width: 0; flex: 1 1 240px; }
-  input[type=text] { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  input, select { font: inherit; color: inherit; min-width: 0; flex: 1 1 240px; }
+  input[type=text], select { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
   button { font: inherit; padding: 9px 18px; border: 0; border-radius: 8px; background: var(--accent); color: var(--card); cursor: pointer; }
+  button.plain { padding: 2px 10px; background: none; color: var(--accent); border: 1px solid var(--line); font-size: 14px; }
   button:disabled { opacity: .5; cursor: default; }
-  ul { margin: 10px 0 0; padding-left: 20px; }
-  #answer { white-space: pre-wrap; margin: 16px 0 0; }
-  #answer:empty { display: none; }
+  ul { margin: 10px 0 0; padding-left: 20px; } li { margin: 4px 0; }
+  .turn { border-bottom: 1px solid var(--line); padding-bottom: 16px; margin-bottom: 16px; }
+  .asked { font-weight: 600; margin: 0 0 6px; }
+  .answer { white-space: pre-wrap; margin: 0; }
   .cite { color: var(--accent); font-weight: 600; text-decoration: none; }
   .src { font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 10px; overflow-wrap: anywhere; }
   .src:target { background: var(--mark); border-color: var(--accent); }
@@ -29,12 +31,12 @@
 </head>
 <body>
 <h1>DocChat</h1>
-<p class="muted">Ask questions about your PDFs. Every answer cites the page it came from.</p>
+<p class="muted">Ask questions about your documents. Every answer cites where it came from.</p>
 
 <section>
   <h2>Documents</h2>
   <form class="row" id="upload">
-    <input type="file" id="pdf" accept="application/pdf" aria-label="PDF file" required>
+    <input type="file" id="file" accept="application/pdf" aria-label="Document" required>
     <button>Upload</button>
   </form>
   <div id="status" class="muted" role="status"></div>
@@ -42,52 +44,77 @@
 </section>
 
 <section>
-  <h2>Question</h2>
+  <h2>Questions</h2>
+  <div id="chat" aria-live="polite"></div>
   <form class="row" id="ask">
     <input type="text" id="q" maxlength="2000" placeholder="What is the notice period if I resign?" aria-label="Question" required>
     <button>Ask</button>
   </form>
-  <p id="answer" aria-live="polite"></p>
-  <div id="sources"></div>
 </section>
 
 <script>
 const $ = id => document.getElementById(id);
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+};
+let turns = 0;
 
 async function call(url, options) {
   let res;
   try { res = await fetch(url, options); }
   catch { throw new Error('Could not reach the server.'); }
+  if (res.ok) return res;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Something went wrong. Please try again.');
-  return data;
+  throw new Error(typeof data.detail === 'string' ? data.detail : 'Something went wrong. Please try again.');
 }
 
-function show(el, text, isError = false) {
-  el.textContent = text;
-  el.classList.toggle('error', isError);
+// The server sends one JSON object per line while Claude writes the answer.
+async function* readEvents(res) {
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) if (line.trim()) yield JSON.parse(line);
+  }
+}
+
+function show(node, text, isError = false) {
+  node.textContent = text;
+  node.classList.toggle('error', isError);
 }
 
 async function refreshDocs() {
-  const docs = await call('/documents');
-  $('docs').replaceChildren(...docs.map(d => {
-    const li = document.createElement('li');
-    li.textContent = `${d.file} (${d.chunks} ${d.chunks === 1 ? 'chunk' : 'chunks'})`;
-    return li;
-  }));
+  const docs = await (await call('/documents')).json();
+  $('docs').replaceChildren(...docs.map(d =>
+    el('li', '', `${d.file} (${d.chunks} ${d.chunks === 1 ? 'chunk' : 'chunks'})`)));
 }
 
 // Turn [1] into a link to source 1. Text is added as text nodes, never as HTML.
-function renderAnswer(text, sourceNumbers) {
-  const parts = text.split(/(\[\d+\])/).map(part => {
+function renderAnswer(node, text, sources, turn) {
+  const numbers = new Set(sources.map(s => s.n));
+  node.replaceChildren(...text.split(/(\[\d+\])/).map(part => {
     const n = Number((part.match(/^\[(\d+)\]$/) || [])[1]);
-    if (!sourceNumbers.has(n)) return part;
-    const a = document.createElement('a');
-    a.className = 'cite'; a.href = `#source-${n}`; a.textContent = part;
+    if (!numbers.has(n)) return part;
+    const a = el('a', 'cite', part);
+    a.href = `#source-${turn}-${n}`;
     return a;
+  }));
+}
+
+function renderSources(sources, turn) {
+  return sources.map(s => {
+    const div = el('div', 'src');
+    div.id = `source-${turn}-${s.n}`;
+    div.append(el('strong', '', `[${s.n}] ${s.file}, page ${s.page}`), el('br'), s.excerpt);
+    return div;
   });
-  $('answer').classList.remove('error');
-  $('answer').replaceChildren(...parts);
 }
 
 async function submit(event, work) {
@@ -100,33 +127,42 @@ async function submit(event, work) {
 $('upload').addEventListener('submit', event => submit(event, async () => {
   show($('status'), 'Reading and indexing…');
   const form = new FormData();
-  form.append('file', $('pdf').files[0]);
+  form.append('file', $('file').files[0]);
   try {
-    const data = await call('/documents', { method: 'POST', body: form });
+    const data = await (await call('/documents', { method: 'POST', body: form })).json();
     show($('status'), `${data.file} is ready.`);
     await refreshDocs();
   } catch (error) { show($('status'), error.message, true); }
 }));
 
 $('ask').addEventListener('submit', event => submit(event, async () => {
-  show($('answer'), 'Thinking…');
-  $('sources').replaceChildren();
+  const question = $('q').value, turn = ++turns;
+  const answer = el('p', 'answer muted', 'Searching…');
+  const block = el('div', 'turn');
+  block.append(el('p', 'asked', question), answer);
+  $('chat').append(block);
+  $('q').value = '';
+  let sources = [], started = false;
   try {
-    const data = await call('/ask', {
+    const res = await call('/ask/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: $('q').value }),
+      body: JSON.stringify({ question }),
     });
-    renderAnswer(data.answer, new Set(data.sources.map(s => s.n)));
-    $('sources').replaceChildren(...data.sources.map(s => {
-      const div = document.createElement('div');
-      div.className = 'src'; div.id = `source-${s.n}`;
-      const title = document.createElement('strong');
-      title.textContent = `[${s.n}] ${s.file}, page ${s.page}`;
-      div.append(title, document.createElement('br'), s.excerpt);
-      return div;
-    }));
-  } catch (error) { show($('answer'), error.message, true); }
+    for await (const event of readEvents(res)) {
+      if (event.type === 'error') throw new Error(event.detail);
+      if (event.type === 'sources') sources = event.sources;
+      if (event.type === 'text') {
+        if (!started) { started = true; answer.className = 'answer'; answer.textContent = ''; }
+        answer.append(event.text);
+      }
+      if (event.type === 'done') {
+        answer.className = 'answer';
+        renderAnswer(answer, event.answer, sources, turn);
+        block.append(...renderSources(sources, turn));
+      }
+    }
+  } catch (error) { answer.className = 'answer'; show(answer, error.message, true); }
 }));
 
 refreshDocs().catch(() => {});

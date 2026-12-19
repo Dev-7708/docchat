@@ -1,16 +1,18 @@
 """FastAPI service: upload PDFs and ask questions about them."""
 from __future__ import annotations
 
+import json
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import anthropic
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .ingest import UnreadablePDF, get_collection, ingest_pdf, list_documents
-from .rag import MissingCredentials, answer
+from .rag import MissingCredentials, answer, stream_answer
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
@@ -48,26 +50,61 @@ def documents():
     return [{"file": name, "chunks": count} for name, count in list_documents(collection).items()]
 
 
-@app.post("/ask")
-def ask(body: Question):
+# Checked in order: the first two are special cases of APIStatusError.
+ERRORS = [
+    (MissingCredentials, 500, "Claude API credentials are missing or invalid."),
+    (anthropic.AuthenticationError, 500, "Claude API credentials are missing or invalid."),
+    (anthropic.RateLimitError, 429, "Rate limited by the Claude API. Try again shortly."),
+    (anthropic.APIConnectionError, 503, "Could not reach the Claude API."),
+    (anthropic.APIStatusError, 502, "The Claude API returned an error. Try again shortly."),
+]
+KNOWN_ERRORS = tuple(kind for kind, _, _ in ERRORS)
+
+
+def explain(exc: Exception) -> tuple[int, str]:
+    return next((status, detail) for kind, status, detail in ERRORS if isinstance(exc, kind))
+
+
+def source_json(sources) -> list[dict]:
+    return [{"n": s.number, "file": s.source, "page": s.page, "excerpt": s.text[:300]} for s in sources]
+
+
+def check_question(body: Question) -> None:
     if not body.question.strip():
         raise HTTPException(400, "Question is empty.")
+
+
+@app.post("/ask")
+def ask(body: Question):
+    check_question(body)
     try:
         result = answer(collection, body.question, k=body.k)
-    except (MissingCredentials, anthropic.AuthenticationError):
-        raise HTTPException(500, "Claude API credentials are missing or invalid.")
-    except anthropic.RateLimitError:
-        raise HTTPException(429, "Rate limited by the Claude API. Try again shortly.")
-    except anthropic.APIConnectionError:
-        raise HTTPException(503, "Could not reach the Claude API.")
-    except anthropic.APIStatusError:
-        raise HTTPException(502, "The Claude API returned an error. Try again shortly.")
-    return {
-        "answer": result.text,
-        "invalid_citations": result.invalid_citations,
-        "sources": [{"n": s.number, "file": s.source, "page": s.page, "excerpt": s.text[:300]}
-                    for s in result.sources],
-    }
+    except KNOWN_ERRORS as exc:
+        raise HTTPException(*explain(exc))
+    return {"answer": result.text, "invalid_citations": result.invalid_citations,
+            "sources": source_json(result.sources)}
+
+
+def events(body: Question) -> Iterator[str]:
+    """One JSON object per line: sources, then pieces of text, then the finished answer (or an error)."""
+    try:
+        for kind, value in stream_answer(collection, body.question, k=body.k):
+            if kind == "sources":
+                event = {"type": "sources", "sources": source_json(value)}
+            elif kind == "text":
+                event = {"type": "text", "text": value}
+            else:
+                event = {"type": "done", "answer": value.text, "invalid_citations": value.invalid_citations}
+            yield json.dumps(event) + "\n"
+    except KNOWN_ERRORS as exc:
+        yield json.dumps({"type": "error", "detail": explain(exc)[1]}) + "\n"
+
+
+@app.post("/ask/stream")
+def ask_stream(body: Question):
+    """Same as /ask, but the answer arrives piece by piece while Claude writes it."""
+    check_question(body)
+    return StreamingResponse(events(body), media_type="application/x-ndjson")
 
 
 @app.get("/", response_class=HTMLResponse)

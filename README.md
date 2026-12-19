@@ -11,7 +11,7 @@ model is told to say so rather than guess.
 - **Measured, not assumed:** adding a reranker raised first-place accuracy from 71% to 83% on questions it was not tuned on ([results](#search-quality)).
 - **Checkable answers:** every claim links to its source file and page, and citations to sources that don't exist are flagged.
 - **Local search:** embeddings and reranking run on your machine. Only the question and the few matching passages go to the Claude API.
-- **Three ways to use it:** web page, REST API and command line.
+- **Three ways to use it:** web page, REST API and command line. The web page shows answers as they are written.
 
 ## How it works
 
@@ -48,6 +48,7 @@ python -m docchat ask "What is the notice period if I resign?"
 | `POST /documents` | Upload and index a PDF (up to 20 MB) |
 | `GET /documents` | List indexed files |
 | `POST /ask` | Ask a question: `{"question": "...", "k": 4}` |
+| `POST /ask/stream` | Same, but the answer arrives piece by piece as JSON lines |
 
 Interactive API docs are at `/docs`. To change the model, set `DOCCHAT_MODEL` (default `claude-opus-5-5`)
 or `DOCCHAT_EFFORT` (default `low`).

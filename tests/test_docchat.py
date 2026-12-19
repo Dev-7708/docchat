@@ -1,3 +1,5 @@
+import json
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,12 +26,19 @@ class FakeClaude:
     def __init__(self, reply="Employees get 24 days of paid leave [1].", stop_reason="end_turn"):
         self.calls = []
         self.reply, self.stop_reason = reply, stop_reason
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create, stream=self._stream))
 
     def _create(self, **kwargs):
         self.calls.append(kwargs)
         return SimpleNamespace(stop_reason=self.stop_reason,
                                content=[SimpleNamespace(type="text", text=self.reply)])
+
+    @contextmanager
+    def _stream(self, **kwargs):
+        """Like the SDK's streaming helper: the reply arrives word by word."""
+        final = self._create(**kwargs)
+        pieces = self.reply.replace(" ", " \n").split("\n")
+        yield SimpleNamespace(text_stream=iter(pieces), get_final_message=lambda: final)
 
 
 @pytest.fixture
@@ -194,3 +203,32 @@ def test_answer_checks():
     unanswerable = {"page": None, "facts": []}
     assert all(check(rag.Answer("I couldn\u2019t find that in the documents.", sources), unanswerable).values())
     assert not any(check(rag.Answer("Smart casual [1].", sources), unanswerable).values())
+
+
+def test_streaming_gives_sources_then_text_then_the_checked_answer(collection):
+    add_chunks(collection, [Chunk("Employees receive 24 days of paid annual leave.", "policy.pdf", 2)])
+    events = list(rag.stream_answer(collection, "How much leave?", client=FakeClaude(reply="24 days [1] or [5]."), k=1))
+    kinds = [kind for kind, _ in events]
+    assert kinds[0] == "sources" and kinds[-1] == "answer" and set(kinds[1:-1]) == {"text"}
+    assert "".join(value for kind, value in events if kind == "text") == "24 days [1] or [5]."
+    assert events[-1][1].invalid_citations == [5]
+    collection.delete(ids=collection.get()["ids"])
+    assert [kind for kind, _ in rag.stream_answer(collection, "q", client=FakeClaude())] == ["answer"]
+
+
+def test_api_streams_json_lines_and_reports_errors(monkeypatch, collection):
+    monkeypatch.setattr(api, "collection", collection)
+    add_chunks(collection, [Chunk("Employees receive 24 days of paid annual leave.", "policy.pdf", 2)])
+    web = TestClient(api.app)
+
+    monkeypatch.setattr(api, "stream_answer", lambda col, q, k=4: rag.stream_answer(col, q, client=FakeClaude(), k=k))
+    lines = [json.loads(line) for line in web.post("/ask/stream", json={"question": "leave?"}).text.splitlines()]
+    assert lines[0]["type"] == "sources" and lines[0]["sources"][0]["page"] == 2
+    assert lines[-1] == {"type": "done", "answer": "Employees get 24 days of paid leave [1].", "invalid_citations": []}
+
+    def no_key(col, q, k=4):
+        raise rag.MissingCredentials("no key")
+        yield
+    monkeypatch.setattr(api, "stream_answer", no_key)
+    assert json.loads(web.post("/ask/stream", json={"question": "leave?"}).text)["type"] == "error"
+    assert web.post("/ask/stream", json={"question": " "}).status_code == 400
