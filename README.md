@@ -36,6 +36,13 @@ python -m docchat serve        # open http://127.0.0.1:8000
 
 On first use, two small models are downloaded (about 80 MB each). After that, search runs offline.
 
+Or run it with Docker:
+
+```bash
+docker build -t docchat .
+docker run -p 8000:8000 -e ANTHROPIC_API_KEY=your-key -v docchat-data:/data docchat
+```
+
 Or use the command line with the sample PDF:
 
 ```bash

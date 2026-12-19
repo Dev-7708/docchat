@@ -16,11 +16,12 @@ def main() -> None:
     ask_cmd.add_argument("-k", type=int, default=4, help="how many chunks to retrieve")
     serve_cmd = sub.add_parser("serve", help="start the web app")
     serve_cmd.add_argument("--port", type=int, default=8000)
+    serve_cmd.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 inside a container")
     args = parser.parse_args()
 
     if args.command == "serve":
         import uvicorn
-        uvicorn.run("docchat.api:app", host="127.0.0.1", port=args.port)
+        uvicorn.run("docchat.api:app", host=args.host, port=args.port)
         return
 
     collection = get_collection()

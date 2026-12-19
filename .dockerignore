@@ -1,0 +1,10 @@
+.git
+.venv
+.chroma
+__pycache__
+*.pyc
+.env
+.pytest_cache
+evals
+tests
+sample_docs

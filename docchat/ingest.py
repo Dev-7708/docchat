@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +16,7 @@ from . import ocr
 
 COLLECTION = "docchat"
 
-DEFAULT_DB_DIR = Path(".chroma")
+DEFAULT_DB_DIR = Path(os.environ.get("DOCCHAT_DB_DIR", ".chroma"))
 
 
 class UnreadableDocument(ValueError):
