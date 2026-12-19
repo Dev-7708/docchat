@@ -96,3 +96,11 @@ def list_documents(collection) -> dict[str, int]:
     """Return {file name: number of chunks} for everything in the collection."""
     metadatas = collection.get(include=["metadatas"])["metadatas"]
     return dict(sorted(Counter(m["source"] for m in metadatas).items()))
+
+
+def delete_document(collection, name: str) -> int:
+    """Remove every chunk of one file. Returns how many were removed."""
+    ids = collection.get(where={"source": name}, include=[])["ids"]
+    if ids:
+        collection.delete(ids=ids)
+    return len(ids)

@@ -232,3 +232,13 @@ def test_api_streams_json_lines_and_reports_errors(monkeypatch, collection):
     monkeypatch.setattr(api, "stream_answer", no_key)
     assert json.loads(web.post("/ask/stream", json={"question": "leave?"}).text)["type"] == "error"
     assert web.post("/ask/stream", json={"question": " "}).status_code == 400
+
+
+def test_api_removes_one_document(monkeypatch, collection):
+    monkeypatch.setattr(api, "collection", collection)
+    add_chunks(collection, [Chunk("Leave is 24 days.", "policy v2.pdf", 1), Chunk("More leave rules.", "policy v2.pdf", 2),
+                            Chunk("Lunch is at noon.", "other.pdf", 1)])
+    web = TestClient(api.app)
+    assert web.delete("/documents/policy%20v2.pdf").json() == {"file": "policy v2.pdf", "chunks_removed": 2, "total_chunks": 1}
+    assert web.get("/documents").json() == [{"file": "other.pdf", "chunks": 1}]
+    assert web.delete("/documents/policy%20v2.pdf").status_code == 404

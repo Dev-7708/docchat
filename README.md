@@ -47,6 +47,7 @@ python -m docchat ask "What is the notice period if I resign?"
 |---|---|
 | `POST /documents` | Upload and index a PDF (up to 20 MB) |
 | `GET /documents` | List indexed files |
+| `DELETE /documents/{name}` | Remove a file from the index |
 | `POST /ask` | Ask a question: `{"question": "...", "k": 4}` |
 | `POST /ask/stream` | Same, but the answer arrives piece by piece as JSON lines |
 

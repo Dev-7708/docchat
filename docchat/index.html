@@ -92,8 +92,23 @@ function show(node, text, isError = false) {
 
 async function refreshDocs() {
   const docs = await (await call('/documents')).json();
-  $('docs').replaceChildren(...docs.map(d =>
-    el('li', '', `${d.file} (${d.chunks} ${d.chunks === 1 ? 'chunk' : 'chunks'})`)));
+  $('docs').replaceChildren(...docs.map(d => {
+    const li = el('li', '', `${d.file} (${d.chunks} ${d.chunks === 1 ? 'chunk' : 'chunks'}) `);
+    const button = el('button', 'plain', 'Remove');
+    button.setAttribute('aria-label', `Remove ${d.file}`);
+    button.addEventListener('click', () => removeDoc(d.file, button));
+    li.append(button);
+    return li;
+  }));
+}
+
+async function removeDoc(file, button) {
+  button.disabled = true;
+  try {
+    await call(`/documents/${encodeURIComponent(file)}`, { method: 'DELETE' });
+    show($('status'), `${file} was removed.`);
+    await refreshDocs();
+  } catch (error) { show($('status'), error.message, true); button.disabled = false; }
 }
 
 // Turn [1] into a link to source 1. Text is added as text nodes, never as HTML.

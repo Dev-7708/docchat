@@ -11,7 +11,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .ingest import UnreadablePDF, get_collection, ingest_pdf, list_documents
+from .ingest import UnreadablePDF, delete_document, get_collection, ingest_pdf, list_documents
 from .rag import MissingCredentials, answer, stream_answer
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -48,6 +48,14 @@ def upload(file: UploadFile = File(...)):
 @app.get("/documents")
 def documents():
     return [{"file": name, "chunks": count} for name, count in list_documents(collection).items()]
+
+
+@app.delete("/documents/{name}")
+def remove(name: str):
+    removed = delete_document(collection, name)
+    if not removed:
+        raise HTTPException(404, f"{name} is not in the index.")
+    return {"file": name, "chunks_removed": removed, "total_chunks": collection.count()}
 
 
 # Checked in order: the first two are special cases of APIStatusError.
