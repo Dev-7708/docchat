@@ -6,6 +6,8 @@ DocChat is a retrieval-augmented generation (RAG) app. It finds the passages mos
 and asks Claude to answer **only from those passages**. When the documents don't contain the answer, the
 model is told to say so rather than guess.
 
+![DocChat answering a question in free mode, with the source passages shown](docs/screenshot.png)
+
 **Highlights**
 
 - **Measured, not assumed:** adding a reranker raised first-place accuracy from 71% to 83% on questions it was not tuned on, and a harder test on a real 85-page document shows where search still fails ([results](#search-quality)).
