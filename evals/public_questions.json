@@ -1,0 +1,367 @@
+[
+ {
+  "question": "How old do you have to be to become a senator?",
+  "pages": [
+   9
+  ],
+  "evidence": [
+   "attained to the Age of thirty Years"
+  ]
+ },
+ {
+  "question": "What is the minimum age to be president?",
+  "pages": [
+   13
+  ],
+  "evidence": [
+   "attained to the Age of thirty five Years"
+  ]
+ },
+ {
+  "question": "Who decides whether the country goes to war?",
+  "pages": [
+   11
+  ],
+  "evidence": [
+   "To declare War"
+  ]
+ },
+ {
+  "question": "How many witnesses are needed to convict someone of treason?",
+  "pages": [
+   15
+  ],
+  "evidence": [
+   "Testimony of two Witnesses"
+  ]
+ },
+ {
+  "question": "Can the government take my land for a public project?",
+  "pages": [
+   20
+  ],
+  "evidence": [
+   "private property be taken for public use"
+  ]
+ },
+ {
+  "question": "Can someone be tried twice for the same crime?",
+  "pages": [
+   20
+  ],
+  "evidence": [
+   "twice put in jeopardy"
+  ]
+ },
+ {
+  "question": "Which amendment ended slavery?",
+  "pages": [
+   22
+  ],
+  "evidence": [
+   "Neither slavery nor involuntary servitude"
+  ]
+ },
+ {
+  "question": "On what date does a president's term end?",
+  "pages": [
+   27
+  ],
+  "evidence": [
+   "noon on the 20th day of January"
+  ]
+ },
+ {
+  "question": "How many times can one person be elected president?",
+  "pages": [
+   28
+  ],
+  "evidence": [
+   "elected to the office of the President more than twice"
+  ]
+ },
+ {
+  "question": "At what age are citizens guaranteed the vote?",
+  "pages": [
+   32
+  ],
+  "evidence": [
+   "eighteen years of age or older"
+  ]
+ },
+ {
+  "question": "Can women be stopped from voting?",
+  "pages": [
+   26
+  ],
+  "evidence": [
+   "to vote shall not be denied or abridged by the United States or by any State on account of sex"
+  ]
+ },
+ {
+  "question": "Who takes over if the president dies?",
+  "pages": [
+   30
+  ],
+  "evidence": [
+   "or of his death or resignation, the Vice President shall become President"
+  ]
+ },
+ {
+  "question": "Do officials have to belong to a particular religion?",
+  "pages": [
+   16
+  ],
+  "evidence": [
+   "no religious Test shall ever be required"
+  ]
+ },
+ {
+  "question": "How can the Constitution be changed?",
+  "pages": [
+   15,
+   16
+  ],
+  "evidence": [
+   "whenever two thirds of both Houses shall deem it necessary",
+   "Mode of Ratification may be proposed by the Congress"
+  ]
+ },
+ {
+  "question": "How long does a senator serve?",
+  "pages": [
+   8,
+   25
+  ],
+  "evidence": [
+   "elected by the people thereof, for six years",
+   "chosen by the Legislature thereof"
+  ]
+ },
+ {
+  "question": "Is Congress allowed to tax what people earn?",
+  "pages": [
+   24
+  ],
+  "evidence": [
+   "lay and collect taxes on incomes"
+  ]
+ },
+ {
+  "question": "Was alcohol ever banned nationwide?",
+  "pages": [
+   25
+  ],
+  "evidence": [
+   "sale, or transportation of intoxicating liquors within"
+  ]
+ },
+ {
+  "question": "Do I have to let soldiers stay in my house?",
+  "pages": [
+   19
+  ],
+  "evidence": [
+   "No Soldier shall, in time of peace be quartered"
+  ]
+ },
+ {
+  "question": "Do I get a lawyer if I am charged with a crime?",
+  "pages": [
+   20
+  ],
+  "evidence": [
+   "Assistance of Counsel"
+  ]
+ },
+ {
+  "question": "Can the police search my home without a warrant?",
+  "pages": [
+   19
+  ],
+  "evidence": [
+   "unreasonable searches and seizures"
+  ]
+ },
+ {
+  "question": "Where is freedom of speech protected?",
+  "pages": [
+   19
+  ],
+  "evidence": [
+   "abridging the freedom of speech"
+  ]
+ },
+ {
+  "question": "Who leads the armed forces?",
+  "pages": [
+   13
+  ],
+  "evidence": [
+   "Commander in Chief of the Army and Navy"
+  ]
+ },
+ {
+  "question": "For what offences can a president be removed from office?",
+  "pages": [
+   14
+  ],
+  "evidence": [
+   "Treason, Bribery, or other high Crimes and Misdemeanors"
+  ]
+ },
+ {
+  "question": "Which chamber can start an impeachment?",
+  "pages": [
+   8
+  ],
+  "evidence": [
+   "sole Power of Impeachment"
+  ]
+ },
+ {
+  "question": "How long do federal judges keep their jobs?",
+  "pages": [
+   14
+  ],
+  "evidence": [
+   "hold their Offices during good Behaviour"
+  ]
+ },
+ {
+  "question": "Can a state sign a treaty with another country?",
+  "pages": [
+   12
+  ],
+  "evidence": [
+   "No State shall enter into any Treaty"
+  ]
+ },
+ {
+  "question": "Can people be charged a fee to vote in federal elections?",
+  "pages": [
+   30
+  ],
+  "evidence": [
+   "failure to pay any poll tax"
+  ]
+ },
+ {
+  "question": "Does Washington D.C. take part in choosing the president?",
+  "pages": [
+   29
+  ],
+  "evidence": [
+   "District constituting the seat of Government of the United States shall appoint"
+  ]
+ },
+ {
+  "question": "Can members of Congress raise their own pay straight away?",
+  "pages": [
+   32
+  ],
+  "evidence": [
+   "varying the compensation for the services of the Senators and Representatives"
+  ]
+ },
+ {
+  "question": "Can the United States make someone a duke or a lord?",
+  "pages": [
+   12
+  ],
+  "evidence": [
+   "No Title of Nobility shall be granted by the United States"
+  ]
+ },
+ {
+  "question": "Is everyone born in the country a citizen?",
+  "pages": [
+   22
+  ],
+  "evidence": [
+   "All persons born or naturalized in the United States"
+  ]
+ },
+ {
+  "question": "Can a court set an extremely high bail?",
+  "pages": [
+   20
+  ],
+  "evidence": [
+   "Excessive bail shall not be required"
+  ]
+ },
+ {
+  "question": "Who breaks a tie vote in the Senate?",
+  "pages": [
+   9
+  ],
+  "evidence": [
+   "shall have no Vote, unless they be equally divided"
+  ]
+ },
+ {
+  "question": "How can Congress pass a law the president has rejected?",
+  "pages": [
+   10
+  ],
+  "evidence": [
+   "two thirds of that House shall agree to pass the Bill"
+  ]
+ },
+ {
+  "question": "Are people allowed to own guns?",
+  "pages": [
+   19
+  ],
+  "evidence": [
+   "keep and bear Arms"
+  ]
+ },
+ {
+  "question": "How many senators does each state have?",
+  "pages": [
+   8,
+   25
+  ],
+  "evidence": [
+   "two Senators from each State"
+  ]
+ },
+ {
+  "question": "What happens to a suspect who escapes to another state?",
+  "pages": [
+   15
+  ],
+  "evidence": [
+   "who shall flee from Justice"
+  ]
+ },
+ {
+  "question": "Does national law override state law?",
+  "pages": [
+   16
+  ],
+  "evidence": [
+   "shall be the supreme Law of the Land"
+  ]
+ },
+ {
+  "question": "What promise does a new president make?",
+  "pages": [
+   13
+  ],
+  "evidence": [
+   "preserve, protect and defend the Constitution"
+  ]
+ },
+ {
+  "question": "How often is the population counted?",
+  "pages": [
+   8
+  ],
+  "evidence": [
+   "within every subsequent Term of ten Years"
+  ]
+ }
+]

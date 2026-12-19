@@ -15,6 +15,7 @@ from docchat.ingest import (Chunk, UnreadableDocument, add_chunks, get_collectio
                             read_pdf, split_pages)
 from docchat.rerank import best_first
 from evals.make_handbook import build
+from evals import run_public
 from evals.keyword import bm25_ranking, fuse
 from evals.run_answers import check
 from evals.run_retrieval import evaluate, first_correct_rank, load_questions, summarise
@@ -332,3 +333,14 @@ def test_daily_question_limit(monkeypatch, collection):
     assert web.post("/ask/stream", json={"question": "leave?"}).status_code == 429
     monkeypatch.setitem(api._usage, "day", date(2000, 1, 1))  # a new day starts a new count
     assert ask() == 200
+
+
+def test_public_document_labels_and_ranking():
+    pages = [(1, "No Soldier shall, in time of peace be quar-\ntered in any house"), (2, "Index: soldiers")]
+    run_public.check_labels(pages, [{"pages": [1], "evidence": ["be quartered in any house"]}])
+    with pytest.raises(AssertionError, match="quote not found"):
+        run_public.check_labels(pages, [{"pages": [2], "evidence": ["be quartered in any house"]}])
+    assert run_public.first_correct_rank([9, 8, 25], [8, 25]) == 2
+    assert run_public.first_correct_rank([9], [8, 25]) is None
+    questions = json.loads((ROOT / "evals" / "public_questions.json").read_text(encoding="utf-8"))
+    assert len(questions) == 40 and all(q["pages"] and q["evidence"] for q in questions)

@@ -8,7 +8,7 @@ model is told to say so rather than guess.
 
 **Highlights**
 
-- **Measured, not assumed:** adding a reranker raised first-place accuracy from 71% to 83% on questions it was not tuned on ([results](#search-quality)).
+- **Measured, not assumed:** adding a reranker raised first-place accuracy from 71% to 83% on questions it was not tuned on, and a harder test on a real 85-page document shows where search still fails ([results](#search-quality)).
 - **Checkable answers:** every claim links to its source file and page, and citations to sources that don't exist are flagged.
 - **Local search:** embeddings and reranking run on your machine. Only the question and the few matching passages go to the Claude API.
 - **Three ways to use it:** web page, REST API and command line. The web page shows answers as they are written.
@@ -97,6 +97,28 @@ pip install -r requirements-dev.txt
 python -m evals.run_retrieval      # also compares chunk sizes
 ```
 
+## A harder test: a real document
+
+The handbook above is short and tidy. To see how search holds up on a real document, the same settings
+were run on the U.S. Constitution as printed by Congress (85 pages, public domain) with 40 plain-language
+questions such as "Do I have to let soldiers stay in my house?".
+
+| Pages searched | Search method | hit@1 | hit@3 | hit@5 |
+|---|---|---|---|---|
+| All 85 | Vector | 28% | 52% | 60% |
+| All 85 | Vector + reranker | 28% | 55% | 70% |
+| 38 (index left out) | Vector | 52% | 70% | 78% |
+| 38 (index left out) | **Vector + reranker** | **65%** | **82%** | **85%** |
+
+**What this shows**
+
+- **Real documents are much harder.** First-place accuracy drops from 83% on the handbook to 65% here, and to 28% when the index is searched too.
+- **The index is the biggest problem.** Pages 39-85 repeat every clause in short form, so they compete with the real text. Some of those "misses" do contain the answer, but citing an index line is a poor citation. Detecting and skipping such pages is the next thing to build.
+- **The reranker still helps** on the main text (52% to 65%), but not enough to fix the index problem.
+- **Chunk size made little difference** on the main text: hit@1 was 65%, 62% and 65% for 200, 400 and 800 characters.
+
+Nothing was tuned on these questions. Reproduce it with `python -m evals.run_public` (downloads the 4 MB PDF once).
+
 ## Answer quality
 
 `python -m evals.run_answers` scores Claude's full answers on 16 questions: are the facts right, is the
@@ -116,7 +138,8 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-18 tests cover chunking, re-uploads, damaged and scanned PDFs, citations, API errors, reranking and search quality.
+27 tests cover chunking, re-uploads, damaged and scanned PDFs, Word and text files, citations, streaming,
+follow-up questions, API errors, the daily limit, reranking and search quality.
 They use a fake Claude client, so they need no API key. GitHub Actions runs them on every push.
 
 ## Limitations
