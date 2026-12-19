@@ -34,6 +34,11 @@ class Source:
     text: str
     distance: float
 
+    @property
+    def label(self) -> str:
+        """Where the text came from, such as "policy.pdf, page 3". Word and text files have no pages."""
+        return f"{self.source}, page {self.page}" if self.page else self.source
+
 
 @dataclass
 class Turn:
@@ -64,7 +69,7 @@ def retrieve(collection, question: str, k: int = 4, rerank: bool = True) -> list
 
 
 def build_prompt(question: str, sources: list[Source]) -> str:
-    blocks = "\n\n".join(f"[{s.number}] ({s.source}, page {s.page})\n{s.text}" for s in sources)
+    blocks = "\n\n".join(f"[{s.number}] ({s.label})\n{s.text}" for s in sources)
     return f"Sources:\n\n{blocks}\n\nQuestion: {question}"
 
 
@@ -74,7 +79,7 @@ def find_invalid_citations(text: str, sources: list[Source]) -> list[int]:
     return sorted(cited - {s.number for s in sources})
 
 
-NO_DOCUMENTS = "No documents have been added yet. Ingest a PDF first."
+NO_DOCUMENTS = "No documents have been added yet. Add one first."
 
 
 def search_query(question: str, history: list[Turn] | None) -> str:

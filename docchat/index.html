@@ -36,7 +36,7 @@
 <section>
   <h2>Documents</h2>
   <form class="row" id="upload">
-    <input type="file" id="file" accept="application/pdf" aria-label="Document" required>
+    <input type="file" id="file" accept=".pdf,.docx,.txt,.md" aria-label="Document" required>
     <button>Upload</button>
   </form>
   <div id="status" class="muted" role="status"></div>
@@ -129,7 +129,7 @@ function renderSources(sources, turn) {
   return sources.map(s => {
     const div = el('div', 'src');
     div.id = `source-${turn}-${s.n}`;
-    div.append(el('strong', '', `[${s.n}] ${s.file}, page ${s.page}`), el('br'), s.excerpt);
+    div.append(el('strong', '', `[${s.n}] ${s.label}`), el('br'), s.excerpt);
     return div;
   });
 }

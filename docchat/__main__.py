@@ -2,16 +2,16 @@
 import argparse
 from pathlib import Path
 
-from .ingest import UnreadablePDF, get_collection, ingest_pdf
+from .ingest import UnreadableDocument, get_collection, ingest_document
 from .rag import MissingCredentials, answer
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="docchat", description="Chat with your PDFs (RAG + Claude)")
+    parser = argparse.ArgumentParser(prog="docchat", description="Chat with your documents (RAG + Claude)")
     sub = parser.add_subparsers(dest="command", required=True)
-    ingest_cmd = sub.add_parser("ingest", help="add PDFs to the vector database")
+    ingest_cmd = sub.add_parser("ingest", help="add PDF, Word or text files to the vector database")
     ingest_cmd.add_argument("files", nargs="+", type=Path)
-    ask_cmd = sub.add_parser("ask", help="ask a question about the ingested PDFs")
+    ask_cmd = sub.add_parser("ask", help="ask a question about the ingested documents")
     ask_cmd.add_argument("question")
     ask_cmd.add_argument("-k", type=int, default=4, help="how many chunks to retrieve")
     serve_cmd = sub.add_parser("serve", help="start the web app")
@@ -27,8 +27,8 @@ def main() -> None:
     if args.command == "ingest":
         for path in args.files:
             try:
-                print(f"{path.name}: {ingest_pdf(path, collection)} chunks")
-            except (UnreadablePDF, FileNotFoundError) as exc:
+                print(f"{path.name}: {ingest_document(path, collection)} chunks")
+            except (UnreadableDocument, FileNotFoundError) as exc:
                 raise SystemExit(f"Error: {exc}")
     else:
         try:
@@ -37,7 +37,7 @@ def main() -> None:
             raise SystemExit(str(exc))
         print(result.text, "\n")
         for s in result.sources:
-            print(f"  [{s.number}] {s.source}, page {s.page}  (distance {s.distance:.3f})")
+            print(f"  [{s.number}] {s.label}  (distance {s.distance:.3f})")
         if result.invalid_citations:
             print(f"  Warning: the answer cites sources that do not exist: {result.invalid_citations}")
 

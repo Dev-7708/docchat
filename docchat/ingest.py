@@ -1,4 +1,4 @@
-"""Load PDFs, split them into overlapping chunks, and store them in a Chroma vector database."""
+"""Load documents, split them into overlapping chunks, and store them in a Chroma vector database."""
 from __future__ import annotations
 
 import hashlib
@@ -15,15 +15,15 @@ COLLECTION = "docchat"
 DEFAULT_DB_DIR = Path(".chroma")
 
 
-class UnreadablePDF(ValueError):
-    """The file is not a valid PDF, is password protected, or has no text to index."""
+class UnreadableDocument(ValueError):
+    """The file is damaged, password protected, of an unsupported type, or has no text to index."""
 
 
 @dataclass
 class Chunk:
     text: str
     source: str  # file name
-    page: int    # 1-based page number
+    page: int    # 1-based page number; 0 for file types without pages (Word, text)
 
     @property
     def id(self) -> str:
@@ -40,9 +40,44 @@ def read_pdf(path: Path) -> list[tuple[int, str]]:
             if text:
                 pages.append((number, text))
     except PyPdfError as exc:
-        raise UnreadablePDF(f"{path.name} could not be read. It may be damaged or password protected.") from exc
+        raise UnreadableDocument(f"{path.name} could not be read. It may be damaged or password protected.") from exc
     if not pages:
-        raise UnreadablePDF(f"{path.name} has no text. Scanned PDFs need OCR first.")
+        raise UnreadableDocument(f"{path.name} has no text. Scanned PDFs need OCR first.")
+    return pages
+
+
+def read_docx(path: Path) -> list[tuple[int, str]]:
+    """Return the text of a Word file, including tables. Word files store no page numbers, so page is 0."""
+    from docx import Document  # imported late: only needed for Word files
+    from docx.opc.exceptions import PackageNotFoundError
+    try:
+        document = Document(str(path))
+    except (PackageNotFoundError, KeyError, ValueError, OSError) as exc:
+        raise UnreadableDocument(f"{path.name} could not be read. It may be damaged.") from exc
+    lines = [p.text for p in document.paragraphs]
+    for table in document.tables:
+        lines += [" | ".join(cell.text for cell in row.cells) for row in table.rows]
+    return [(0, "\n".join(line for line in lines if line.strip()))]
+
+
+def read_text(path: Path) -> list[tuple[int, str]]:
+    try:
+        return [(0, path.read_text(encoding="utf-8").strip())]
+    except UnicodeDecodeError as exc:
+        raise UnreadableDocument(f"{path.name} is not UTF-8 text.") from exc
+
+
+READERS = {".pdf": read_pdf, ".docx": read_docx, ".txt": read_text, ".md": read_text}
+
+
+def read_document(path: Path) -> list[tuple[int, str]]:
+    """Return (page_number, text) pairs for any supported file type."""
+    reader = READERS.get(path.suffix.lower())
+    if reader is None:
+        raise UnreadableDocument(f"{path.name}: only {', '.join(sorted(READERS))} files are supported.")
+    pages = [(number, text) for number, text in reader(path) if text]
+    if not pages:
+        raise UnreadableDocument(f"{path.name} has no text.")
     return pages
 
 
@@ -77,13 +112,13 @@ def add_chunks(collection, chunks: list[Chunk]) -> int:
     return len(chunks)
 
 
-def ingest_pdf(path: Path, collection) -> int:
-    """Index one PDF and return how many chunks it has.
+def ingest_document(path: Path, collection) -> int:
+    """Index one file and return how many chunks it has.
 
     If a file with the same name was indexed before, chunks that are no longer in it are removed,
     so an updated document never leaves outdated answers behind.
     """
-    chunks = split_pages(read_pdf(path), source=path.name)
+    chunks = split_pages(read_document(path), source=path.name)
     old_ids = set(collection.get(where={"source": path.name}, include=[])["ids"])
     added = add_chunks(collection, chunks)
     stale = old_ids - {c.id for c in chunks}

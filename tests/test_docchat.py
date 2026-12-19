@@ -4,11 +4,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from docx import Document
 from fastapi.testclient import TestClient
 from reportlab.pdfgen import canvas
 
 from docchat import api, rag
-from docchat.ingest import (Chunk, UnreadablePDF, add_chunks, get_collection, ingest_pdf, list_documents,
+from docchat.ingest import (Chunk, UnreadableDocument, add_chunks, get_collection, ingest_document, list_documents,
                             read_pdf, split_pages)
 from docchat.rerank import best_first
 from evals.make_handbook import build
@@ -96,7 +97,7 @@ def test_refusal_is_reported(collection):
 
 
 def test_ingest_real_pdf(collection):
-    assert ingest_pdf(SAMPLE, collection) > 0
+    assert ingest_document(SAMPLE, collection) > 0
     assert rag.retrieve(collection, "notice period for resignation", k=1)[0].source == "leave_policy.pdf"
 
 
@@ -109,7 +110,7 @@ def test_api_upload_and_ask(monkeypatch, collection):
     assert up.status_code == 200 and up.json()["chunks_added"] > 0
     res = web.post("/ask", json={"question": "How many leave days?"})
     assert res.status_code == 200 and res.json()["sources"]
-    assert web.post("/documents", files={"file": ("notes.txt", b"x", "text/plain")}).status_code == 400
+    assert web.post("/documents", files={"file": ("photo.png", b"x", "image/png")}).status_code == 400
 
 
 def make_pdf(path, text):
@@ -123,8 +124,8 @@ def make_pdf(path, text):
 
 def test_updated_pdf_replaces_its_old_chunks(collection, tmp_path):
     add_chunks(collection, [Chunk("Lunch is at noon.", "other.pdf", 1)])
-    ingest_pdf(make_pdf(tmp_path / "policy.pdf", "Leave is 24 days."), collection)
-    ingest_pdf(make_pdf(tmp_path / "policy.pdf", "Leave is 30 days."), collection)
+    ingest_document(make_pdf(tmp_path / "policy.pdf", "Leave is 24 days."), collection)
+    ingest_document(make_pdf(tmp_path / "policy.pdf", "Leave is 30 days."), collection)
     texts = collection.get()["documents"]
     assert sorted(texts) == ["Leave is 30 days.", "Lunch is at noon."]
     assert list_documents(collection) == {"other.pdf": 1, "policy.pdf": 1}
@@ -133,10 +134,10 @@ def test_updated_pdf_replaces_its_old_chunks(collection, tmp_path):
 def test_damaged_and_scanned_pdfs_are_rejected(collection, tmp_path):
     damaged = tmp_path / "damaged.pdf"
     damaged.write_bytes(b"not a pdf")
-    with pytest.raises(UnreadablePDF, match="could not be read"):
-        ingest_pdf(damaged, collection)
-    with pytest.raises(UnreadablePDF, match="no text"):
-        ingest_pdf(make_pdf(tmp_path / "scan.pdf", ""), collection)
+    with pytest.raises(UnreadableDocument, match="could not be read"):
+        ingest_document(damaged, collection)
+    with pytest.raises(UnreadableDocument, match="no text"):
+        ingest_document(make_pdf(tmp_path / "scan.pdf", ""), collection)
     assert collection.count() == 0
 
 
@@ -264,3 +265,23 @@ def test_follow_up_uses_the_previous_question_for_search_and_context(collection)
     assert [m["role"] for m in messages] == ["user", "assistant", "user"]
     assert messages[1]["content"] == "It is 30 days."  # old citation numbers are removed
     assert "Question: And for managers?" in messages[2]["content"]
+
+
+def test_word_and_text_files_are_indexed_without_page_numbers(collection, tmp_path):
+    word = Document()
+    word.add_paragraph("Parking is free for all employees.")
+    word.add_table(rows=1, cols=2).rows[0].cells[1].text = "Visitors pay INR 50 per hour."
+    word.save(str(tmp_path / "parking.docx"))
+    (tmp_path / "notes.md").write_text("The gym opens at 6 am.", encoding="utf-8")
+    assert ingest_document(tmp_path / "parking.docx", collection) == 1
+    assert ingest_document(tmp_path / "notes.md", collection) == 1
+
+    source = rag.retrieve(collection, "How much do visitors pay for parking?", k=1)[0]
+    assert source.label == "parking.docx" and "INR 50" in source.text
+    assert "[1] (parking.docx)\n" in rag.build_prompt("q", [source])
+
+    (tmp_path / "broken.docx").write_bytes(b"not a word file")
+    (tmp_path / "empty.txt").write_text("  ")
+    for name in ("broken.docx", "empty.txt", "photo.png"):
+        with pytest.raises(UnreadableDocument):
+            ingest_document(tmp_path / name, collection)

@@ -1,4 +1,4 @@
-"""FastAPI service: upload PDFs and ask questions about them."""
+"""FastAPI service: upload documents and ask questions about them."""
 from __future__ import annotations
 
 import json
@@ -11,13 +11,13 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .ingest import UnreadablePDF, delete_document, get_collection, ingest_pdf, list_documents
+from .ingest import READERS, UnreadableDocument, delete_document, get_collection, ingest_document, list_documents
 from . import rag
 from .rag import MissingCredentials, answer, stream_answer
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
-app = FastAPI(title="DocChat", description="Chat with your PDFs using RAG and Claude")
+app = FastAPI(title="DocChat", description="Chat with your documents using RAG and Claude")
 collection = get_collection()
 
 
@@ -40,17 +40,17 @@ class Question(BaseModel):
 @app.post("/documents")
 def upload(file: UploadFile = File(...)):
     name = Path(file.filename or "").name
-    if not name.lower().endswith(".pdf"):
-        raise HTTPException(400, "Please upload a PDF file.")
+    if Path(name).suffix.lower() not in READERS:
+        raise HTTPException(400, "Please upload a PDF, Word (.docx) or text file.")
     data = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "The PDF is larger than 20 MB.")
+        raise HTTPException(413, "The file is larger than 20 MB.")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / name
         path.write_bytes(data)
         try:
-            chunks = ingest_pdf(path, collection)
-        except UnreadablePDF as exc:
+            chunks = ingest_document(path, collection)
+        except UnreadableDocument as exc:
             raise HTTPException(422, str(exc))
     return {"file": name, "chunks_added": chunks, "total_chunks": collection.count()}
 
@@ -84,7 +84,8 @@ def explain(exc: Exception) -> tuple[int, str]:
 
 
 def source_json(sources) -> list[dict]:
-    return [{"n": s.number, "file": s.source, "page": s.page, "excerpt": s.text[:300]} for s in sources]
+    return [{"n": s.number, "file": s.source, "page": s.page, "label": s.label, "excerpt": s.text[:300]}
+            for s in sources]
 
 
 def check_question(body: Question) -> None:

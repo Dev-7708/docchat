@@ -45,7 +45,7 @@ python -m docchat ask "What is the notice period if I resign?"
 
 | Endpoint | What it does |
 |---|---|
-| `POST /documents` | Upload and index a PDF (up to 20 MB) |
+| `POST /documents` | Upload and index a PDF, Word (.docx), .txt or .md file (up to 20 MB) |
 | `GET /documents` | List indexed files |
 | `DELETE /documents/{name}` | Remove a file from the index |
 | `POST /ask` | Ask a question: `{"question": "...", "k": 4}`. Add `"history"` (earlier questions and answers) for a follow-up |
@@ -107,6 +107,8 @@ pytest
 They use a fake Claude client, so they need no API key. GitHub Actions runs them on every push.
 
 ## Limitations
+
+- Word and text files have no page numbers, so their citations name the file only.
 
 - Scanned PDFs are rejected because there is no OCR.
 - Answer scoring uses simple rules, so it can miss a wrong statement that sits next to a correct fact.

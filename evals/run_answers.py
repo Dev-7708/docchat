@@ -11,7 +11,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from docchat.ingest import get_collection, ingest_pdf
+from docchat.ingest import get_collection, ingest_document
 from docchat.rag import MODEL, Answer, MissingCredentials, answer
 
 from .make_handbook import build
@@ -39,7 +39,7 @@ def main() -> None:
     totals: dict[str, list[bool]] = {}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         collection = get_collection(Path(tmp) / "db")
-        ingest_pdf(build(Path(tmp) / "handbook.pdf"), collection)
+        ingest_document(build(Path(tmp) / "handbook.pdf"), collection)
         for case in cases:
             try:
                 result = answer(collection, case["question"])
