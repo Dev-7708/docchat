@@ -119,7 +119,7 @@ def ask(body: Question):
         result = answer(collection, body.question, **body.options())
     except KNOWN_ERRORS as exc:
         raise HTTPException(*explain(exc))
-    return {"answer": result.text, "invalid_citations": result.invalid_citations,
+    return {"answer": result.text, "mode": result.mode, "invalid_citations": result.invalid_citations,
             "sources": source_json(result.sources)}
 
 
@@ -132,7 +132,8 @@ def events(body: Question) -> Iterator[str]:
             elif kind == "text":
                 event = {"type": "text", "text": value}
             else:
-                event = {"type": "done", "answer": value.text, "invalid_citations": value.invalid_citations}
+                event = {"type": "done", "answer": value.text, "mode": value.mode,
+                         "invalid_citations": value.invalid_citations}
             yield json.dumps(event) + "\n"
     except KNOWN_ERRORS as exc:
         yield json.dumps({"type": "error", "detail": explain(exc)[1]}) + "\n"
@@ -143,6 +144,12 @@ def ask_stream(body: Question):
     """Same as /ask, but the answer arrives piece by piece while Claude writes it."""
     check_question(body)
     return StreamingResponse(events(body), media_type="application/x-ndjson")
+
+
+@app.get("/status")
+def status():
+    """free: answers are exact quotes and need no API key. claude: Claude writes the answers."""
+    return {"mode": rag.current_mode(), "documents": len(list_documents(collection))}
 
 
 @app.get("/", response_class=HTMLResponse)

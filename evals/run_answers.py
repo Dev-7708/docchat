@@ -1,6 +1,7 @@
-"""Score Claude's answers, not just the search. Needs an API key and makes 16 small, paid API calls.
+"""Score full answers, not just the search.
 
-    python -m evals.run_answers
+    python -m evals.run_answers          # Claude: needs an API key and makes 16 small, paid API calls
+    python -m evals.run_answers --free   # free mode: quoted sentences, no API key
 
 Each answerable question is checked for the right facts, a citation of the right page, and no citations
 to sources that don't exist. Four questions have no answer in the handbook, so the model should say so.
@@ -8,10 +9,12 @@ These are simple rule-based checks: they can miss a wrong statement that sits ne
 """
 import json
 import re
+import sys
 import tempfile
 from pathlib import Path
 
 from docchat.ingest import get_collection, ingest_document
+from docchat import rag
 from docchat.rag import MODEL, Answer, MissingCredentials, answer
 
 from .make_handbook import build
@@ -35,6 +38,7 @@ def check(result: Answer, case: dict) -> dict[str, bool]:
 
 
 def main() -> None:
+    rag.MODE = "free" if "--free" in sys.argv else "claude"
     cases = json.loads(CASES.read_text(encoding="utf-8"))
     totals: dict[str, list[bool]] = {}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -51,7 +55,7 @@ def main() -> None:
             if not all(checks.values()):
                 failed = ", ".join(name for name, ok in checks.items() if not ok)
                 print(f"FAILED ({failed})\n  Q: {case['question']}\n  A: {result.text}\n")
-    print(f"Model: {MODEL}\n\n| Check | Passed |\n|---|---|")
+    print(f"{'Free mode (no model)' if rag.MODE == 'free' else 'Model: ' + MODEL}\n\n| Check | Passed |\n|---|---|")
     for name, results in totals.items():
         print(f"| {name} | {sum(results)}/{len(results)} |")
 

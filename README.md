@@ -11,6 +11,7 @@ model is told to say so rather than guess.
 - **Measured, not assumed:** adding a reranker raised first-place accuracy from 71% to 83% on questions it was not tuned on, and a harder test on a real 85-page document shows where search still fails ([results](#search-quality)).
 - **Checkable answers:** every claim links to its source file and page, and citations to sources that don't exist are flagged.
 - **Local search:** embeddings and reranking run on your machine. Only the question and the few matching passages go to the Claude API.
+- **Works without an API key:** free mode answers with the exact sentences from your documents. Add a Claude key for written answers.
 - **Three ways to use it:** web page, REST API and command line. The web page shows answers as they are written.
 
 ## How it works
@@ -24,15 +25,22 @@ flowchart LR
 
 ## Quick start
 
-Needs Python 3.13 and a [Claude API key](https://platform.claude.com/).
+Needs Python 3.13. A [Claude API key](https://platform.claude.com/) is optional.
 
 ```bash
 python3.13 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY=your-key
+export ANTHROPIC_API_KEY=your-key   # optional: leave this out to use free mode
 
-python -m docchat serve        # open http://127.0.0.1:8000
+python -m docchat serve             # open http://127.0.0.1:8000
 ```
+
+| | Free mode (no key) | With a Claude key |
+|---|---|---|
+| Answer | The most relevant sentences, word for word | Written by Claude from the passages |
+| Can combine facts or rephrase | No | Yes |
+| Can make something up | No, it only quotes | Unlikely; citations are checked |
+| Cost | Free, runs on your machine | Paid per question |
 
 On first use, two small models are downloaded (about 80 MB each). After that, search runs offline.
 
@@ -64,6 +72,7 @@ Interactive API docs are at `/docs`.
 |---|---|---|
 | `DOCCHAT_MODEL` | `claude-opus-5-5` | Claude model that writes the answers |
 | `DOCCHAT_EFFORT` | `low` | How much effort the model spends |
+| `DOCCHAT_MODE` | `auto` | `auto` uses Claude when a key is set and free mode otherwise; `claude` or `free` forces one |
 | `DOCCHAT_DAILY_LIMIT` | `0` (off) | Most questions answered per day, for all visitors together |
 | `DOCCHAT_DB_DIR` | `.chroma` | Where the index is stored |
 
@@ -121,8 +130,19 @@ Nothing was tuned on these questions. Reproduce it with `python -m evals.run_pub
 
 ## Answer quality
 
-`python -m evals.run_answers` scores Claude's full answers on 16 questions: are the facts right, is the
-correct page cited, and does it decline the 4 questions the handbook doesn't cover? It needs an API key.
+`python -m evals.run_answers` scores full answers on 16 questions: are the facts right, is the correct page
+cited, and are the 4 questions the handbook doesn't cover declined? Claude's answers need an API key to
+score. Free mode (`--free`) needs none:
+
+| Free mode check | Passed |
+|---|---|
+| Correct facts | 11/12 |
+| Cites the correct page | 11/12 |
+| Says "not found" when the answer is missing | 3/4 |
+
+Free mode decides "not found" from a relevance score. That cut-off was chosen using these same 16
+questions, so expect it to do somewhat worse on new ones. Its one wrong "found" was a question about
+funeral leave, answered with the annual leave rule.
 
 ## Design decisions
 
@@ -138,7 +158,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-27 tests cover chunking, re-uploads, damaged and scanned PDFs, Word and text files, citations, streaming,
+29 tests cover free mode, chunking, re-uploads, damaged and scanned PDFs, Word and text files, citations, streaming,
 follow-up questions, API errors, the daily limit, reranking and search quality.
 They use a fake Claude client, so they need no API key. GitHub Actions runs them on every push.
 

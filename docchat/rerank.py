@@ -21,5 +21,10 @@ def _encoder():
 
 def best_first(question: str, passages: list[str]) -> list[int]:
     """Return the positions of the passages, most relevant first."""
-    scores = list(_encoder().rerank(question, passages))
-    return sorted(range(len(passages)), key=lambda i: -scores[i])
+    relevance = scores(question, passages)
+    return sorted(range(len(passages)), key=lambda i: -relevance[i])
+
+
+def scores(question: str, passages: list[str]) -> list[float]:
+    """Relevance of each passage to the question. Higher is better; values below about -5 are weak matches."""
+    return [float(score) for score in _encoder().rerank(question, passages)]

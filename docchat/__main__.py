@@ -36,6 +36,8 @@ def main() -> None:
             result = answer(collection, args.question, k=args.k)
         except MissingCredentials as exc:
             raise SystemExit(str(exc))
+        if result.mode == "free":
+            print("Free mode (no API key): the most relevant sentences, word for word.\n")
         print(result.text, "\n")
         for s in result.sources:
             print(f"  [{s.number}] {s.label}  (distance {s.distance:.3f})")

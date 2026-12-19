@@ -150,13 +150,16 @@ def test_citations_to_missing_sources_are_flagged(collection):
     assert result.invalid_citations == [7]
 
 
-def test_missing_credentials_give_a_clear_error(collection):
+def test_missing_credentials_give_a_clear_error(monkeypatch, collection):
     def create(**kwargs):
         raise TypeError("Could not resolve authentication method.")
     client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
-    add_chunks(collection, [Chunk("text", "a.pdf", 1)])
+    add_chunks(collection, [Chunk("The notice period is 30 days.", "a.pdf", 1)])
+    monkeypatch.setattr(rag, "MODE", "claude")
     with pytest.raises(rag.MissingCredentials):
         rag.answer(collection, "q", client=client)
+    monkeypatch.setattr(rag, "MODE", "auto")  # without a key, auto mode answers with quotes instead
+    assert rag.answer(collection, "How long is the notice period?", client=client).mode == "free"
 
 
 def test_api_rejects_bad_input(monkeypatch, collection):
@@ -229,7 +232,8 @@ def test_api_streams_json_lines_and_reports_errors(monkeypatch, collection):
     monkeypatch.setattr(api, "stream_answer", lambda *a, **kw: rag.stream_answer(*a, client=claude, **kw))
     lines = [json.loads(line) for line in web.post("/ask/stream", json={"question": "leave?"}).text.splitlines()]
     assert lines[0]["type"] == "sources" and lines[0]["sources"][0]["page"] == 2
-    assert lines[-1] == {"type": "done", "answer": "Employees get 24 days of paid leave [1].", "invalid_citations": []}
+    assert lines[-1] == {"type": "done", "answer": "Employees get 24 days of paid leave [1].", "mode": "claude",
+                         "invalid_citations": []}
 
     history = [{"question": "How much leave?", "answer": "24 days [1]."}]
     web.post("/ask/stream", json={"question": "Can I carry it forward?", "history": history})
@@ -344,3 +348,33 @@ def test_public_document_labels_and_ranking():
     assert run_public.first_correct_rank([9], [8, 25]) is None
     questions = json.loads((ROOT / "evals" / "public_questions.json").read_text(encoding="utf-8"))
     assert len(questions) == 40 and all(q["pages"] and q["evidence"] for q in questions)
+
+
+def test_free_mode_quotes_the_best_sentence_and_admits_weak_matches(monkeypatch, collection):
+    monkeypatch.setattr(rag, "MODE", "free")
+    add_chunks(collection, [
+        Chunk("Sick leave is separate.\nThe notice period is 30 days for staff\nand 60 days for managers. Laptops "
+              "must be returned on the last day.", "policy.pdf", 5),
+        Chunk("The cafeteria serves lunch from noon. Coffee is free.", "policy.pdf", 9),
+    ])
+    result = rag.answer(collection, "How long is the notice period?")
+    assert result.mode == "free" and result.invalid_citations == []
+    assert result.text.startswith("\u201cThe notice period is 30 days for staff and 60 days for managers.\u201d [1]")
+    assert "cafeteria" not in result.text
+
+    weak = rag.answer(collection, "What is the capital of France?")
+    assert weak.text.startswith(rag.NOT_FOUND) and "closest text" in weak.text
+
+    events = list(rag.stream_answer(collection, "How long is the notice period?"))
+    assert [kind for kind, _ in events] == ["sources", "answer"] and events[-1][1].mode == "free"
+
+    monkeypatch.setattr(api, "collection", collection)
+    web = TestClient(api.app)
+    assert web.get("/status").json() == {"mode": "free", "documents": 1}
+    assert web.post("/ask", json={"question": "How long is the notice period?"}).json()["mode"] == "free"
+
+
+def test_split_sentences_joins_wrapped_lines_and_drops_headings():
+    text = "Notice Period\nThe notice period is 30 days for staff\nand 60 days for managers. Laptops must be returned."
+    assert rag.split_sentences(text) == ["The notice period is 30 days for staff and 60 days for managers.",
+                                         "Laptops must be returned."]
