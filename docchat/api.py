@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .ingest import UnreadablePDF, delete_document, get_collection, ingest_pdf, list_documents
+from . import rag
 from .rag import MissingCredentials, answer, stream_answer
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -20,9 +21,18 @@ app = FastAPI(title="DocChat", description="Chat with your PDFs using RAG and Cl
 collection = get_collection()
 
 
+class Turn(BaseModel):
+    question: str = Field(max_length=2000)
+    answer: str = Field(max_length=20000)
+
+
 class Question(BaseModel):
     question: str = Field(max_length=2000)
     k: int = Field(default=4, ge=1, le=20)
+    history: list[Turn] = Field(default_factory=list, max_length=20)  # earlier turns, for follow-up questions
+
+    def options(self) -> dict:
+        return {"k": self.k, "history": [rag.Turn(t.question, t.answer) for t in self.history]}
 
 
 # Plain `def` endpoints: FastAPI runs them in a worker thread, so indexing a large PDF
@@ -86,7 +96,7 @@ def check_question(body: Question) -> None:
 def ask(body: Question):
     check_question(body)
     try:
-        result = answer(collection, body.question, k=body.k)
+        result = answer(collection, body.question, **body.options())
     except KNOWN_ERRORS as exc:
         raise HTTPException(*explain(exc))
     return {"answer": result.text, "invalid_citations": result.invalid_citations,
@@ -96,7 +106,7 @@ def ask(body: Question):
 def events(body: Question) -> Iterator[str]:
     """One JSON object per line: sources, then pieces of text, then the finished answer (or an error)."""
     try:
-        for kind, value in stream_answer(collection, body.question, k=body.k):
+        for kind, value in stream_answer(collection, body.question, **body.options()):
             if kind == "sources":
                 event = {"type": "sources", "sources": source_json(value)}
             elif kind == "text":

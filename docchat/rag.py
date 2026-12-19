@@ -12,12 +12,14 @@ from .rerank import best_first
 
 MODEL = os.environ.get("DOCCHAT_MODEL", "claude-opus-5-5")
 CANDIDATES = 10  # how many vector search results the reranker looks at
+MAX_HISTORY = 5  # how many earlier turns are sent with a follow-up question
 EFFORT = os.environ.get("DOCCHAT_EFFORT", "low")  # Q&A over short context does well at low effort
 
 SYSTEM_PROMPT = """You answer questions using only the numbered sources provided.
 - Cite every claim with its source number in square brackets, like [1] or [2][3].
 - If the sources do not contain the answer, say "I couldn't find that in the documents." Do not guess.
-- Be concise: a few sentences or a short list."""
+- Be concise: a few sentences or a short list.
+- Earlier turns are context for follow-up questions. Source numbers always refer to the latest sources."""
 
 
 class MissingCredentials(RuntimeError):
@@ -31,6 +33,13 @@ class Source:
     page: int
     text: str
     distance: float
+
+
+@dataclass
+class Turn:
+    """One earlier question and its answer, sent back by the client with a follow-up question."""
+    question: str
+    answer: str
 
 
 @dataclass
@@ -68,7 +77,21 @@ def find_invalid_citations(text: str, sources: list[Source]) -> list[int]:
 NO_DOCUMENTS = "No documents have been added yet. Ingest a PDF first."
 
 
-def _request(question: str, sources: list[Source]) -> dict:
+def search_query(question: str, history: list[Turn] | None) -> str:
+    """A follow-up such as "And for managers?" means little alone, so search with the previous question too."""
+    return f"{history[-1].question} {question}" if history else question
+
+
+def _messages(question: str, sources: list[Source], history: list[Turn] | None) -> list[dict]:
+    messages = []
+    for turn in (history or [])[-MAX_HISTORY:]:
+        earlier = re.sub(r"\s*\[\d+\]", "", turn.answer).strip()  # old source numbers would be misleading
+        if turn.question.strip() and earlier:
+            messages += [{"role": "user", "content": turn.question}, {"role": "assistant", "content": earlier}]
+    return messages + [{"role": "user", "content": build_prompt(question, sources)}]
+
+
+def _request(question: str, sources: list[Source], history: list[Turn] | None) -> dict:
     return dict(
         model=MODEL,
         max_tokens=4000,
@@ -77,7 +100,7 @@ def _request(question: str, sources: list[Source]) -> dict:
         # If a safety classifier declines, the API retries on a suitable fallback model in the same call.
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
-        messages=[{"role": "user", "content": build_prompt(question, sources)}],
+        messages=_messages(question, sources, history),
     )
 
 
@@ -95,33 +118,34 @@ def _finish(message, sources: list[Source]) -> Answer:
     return Answer(text, sources, find_invalid_citations(text, sources))
 
 
-def answer(collection, question: str, client: anthropic.Anthropic | None = None, k: int = 4) -> Answer:
-    sources = retrieve(collection, question, k=k)
+def answer(collection, question: str, client: anthropic.Anthropic | None = None, k: int = 4,
+           history: list[Turn] | None = None) -> Answer:
+    sources = retrieve(collection, search_query(question, history), k=k)
     if not sources:
         return Answer(NO_DOCUMENTS)
     client = client or anthropic.Anthropic()  # reads ANTHROPIC_API_KEY or an `ant auth login` profile
     try:
-        message = client.beta.messages.create(**_request(question, sources))
+        message = client.beta.messages.create(**_request(question, sources, history))
     except TypeError as exc:
         raise _explain(exc) from exc
     return _finish(message, sources)
 
 
 def stream_answer(collection, question: str, client: anthropic.Anthropic | None = None,
-                  k: int = 4) -> Iterator[tuple[str, object]]:
+                  k: int = 4, history: list[Turn] | None = None) -> Iterator[tuple[str, object]]:
     """Like answer(), but yields progress: ("sources", list), ("text", piece)..., then ("answer", Answer).
 
     The final Answer is the one to keep: it has the checked citations, and replaces the text if the
     model declined.
     """
-    sources = retrieve(collection, question, k=k)
+    sources = retrieve(collection, search_query(question, history), k=k)
     if not sources:
         yield "answer", Answer(NO_DOCUMENTS)
         return
     yield "sources", sources
     client = client or anthropic.Anthropic()
     try:
-        with client.beta.messages.stream(**_request(question, sources)) as stream:
+        with client.beta.messages.stream(**_request(question, sources, history)) as stream:
             for piece in stream.text_stream:
                 yield "text", piece
             message = stream.get_final_message()

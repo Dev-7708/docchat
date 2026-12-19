@@ -48,7 +48,7 @@ python -m docchat ask "What is the notice period if I resign?"
 | `POST /documents` | Upload and index a PDF (up to 20 MB) |
 | `GET /documents` | List indexed files |
 | `DELETE /documents/{name}` | Remove a file from the index |
-| `POST /ask` | Ask a question: `{"question": "...", "k": 4}` |
+| `POST /ask` | Ask a question: `{"question": "...", "k": 4}`. Add `"history"` (earlier questions and answers) for a follow-up |
 | `POST /ask/stream` | Same, but the answer arrives piece by piece as JSON lines |
 
 Interactive API docs are at `/docs`. To change the model, set `DOCCHAT_MODEL` (default `claude-opus-5-5`)
@@ -93,6 +93,7 @@ correct page cited, and does it decline the 4 questions the handbook doesn't cov
 
 - **Chunks never cross pages**, so each citation points to one exact page. The cost is that a sentence split across two pages is also split in the index.
 - **Chunk IDs are content hashes.** Uploading the same file twice adds nothing, and uploading a new version removes passages that are no longer in it.
+- **Follow-up questions get the earlier turns as context**, so Claude understands "And for managers?". The search also includes the previous question. I have not shown that this helps: in 7 follow-ups I tried on the handbook, searching with the follow-up alone found the right page just as often. The server keeps no chat state; the client sends the earlier turns.
 - **Citations are checked in code.** This catches references to sources that don't exist. It does not prove that a cited passage supports the claim.
 
 ## Tests

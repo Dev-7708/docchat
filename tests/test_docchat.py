@@ -102,7 +102,7 @@ def test_ingest_real_pdf(collection):
 
 def test_api_upload_and_ask(monkeypatch, collection):
     monkeypatch.setattr(api, "collection", collection)
-    monkeypatch.setattr(api, "answer", lambda col, q, k=4: rag.answer(col, q, client=FakeClaude(), k=k))
+    monkeypatch.setattr(api, "answer", lambda *args, **kwargs: rag.answer(*args, client=FakeClaude(), **kwargs))
     web = TestClient(api.app)
     with SAMPLE.open("rb") as f:
         up = web.post("/documents", files={"file": ("leave_policy.pdf", f, "application/pdf")})
@@ -221,12 +221,17 @@ def test_api_streams_json_lines_and_reports_errors(monkeypatch, collection):
     add_chunks(collection, [Chunk("Employees receive 24 days of paid annual leave.", "policy.pdf", 2)])
     web = TestClient(api.app)
 
-    monkeypatch.setattr(api, "stream_answer", lambda col, q, k=4: rag.stream_answer(col, q, client=FakeClaude(), k=k))
+    claude = FakeClaude()
+    monkeypatch.setattr(api, "stream_answer", lambda *a, **kw: rag.stream_answer(*a, client=claude, **kw))
     lines = [json.loads(line) for line in web.post("/ask/stream", json={"question": "leave?"}).text.splitlines()]
     assert lines[0]["type"] == "sources" and lines[0]["sources"][0]["page"] == 2
     assert lines[-1] == {"type": "done", "answer": "Employees get 24 days of paid leave [1].", "invalid_citations": []}
 
-    def no_key(col, q, k=4):
+    history = [{"question": "How much leave?", "answer": "24 days [1]."}]
+    web.post("/ask/stream", json={"question": "Can I carry it forward?", "history": history})
+    assert [m["role"] for m in claude.calls[-1]["messages"]] == ["user", "assistant", "user"]
+
+    def no_key(col, q, **kwargs):
         raise rag.MissingCredentials("no key")
         yield
     monkeypatch.setattr(api, "stream_answer", no_key)
@@ -242,3 +247,20 @@ def test_api_removes_one_document(monkeypatch, collection):
     assert web.delete("/documents/policy%20v2.pdf").json() == {"file": "policy v2.pdf", "chunks_removed": 2, "total_chunks": 1}
     assert web.get("/documents").json() == [{"file": "other.pdf", "chunks": 1}]
     assert web.delete("/documents/policy%20v2.pdf").status_code == 404
+
+
+def test_follow_up_uses_the_previous_question_for_search_and_context(collection):
+    add_chunks(collection, [
+        Chunk("The notice period is 30 days for staff and 60 days for managers.", "policy.pdf", 5),
+        Chunk("Managers approve annual leave requests.", "policy.pdf", 1),
+    ])
+    claude = FakeClaude()
+    history = [rag.Turn("What is the notice period if I resign?", "It is 30 days [2].")]
+    result = rag.answer(collection, "And for managers?", client=claude, k=1, history=history)
+    assert result.sources[0].page == 5
+    assert rag.search_query("And for managers?", history) == "What is the notice period if I resign? And for managers?"
+    assert rag.search_query("And for managers?", None) == "And for managers?"
+    messages = claude.calls[0]["messages"]
+    assert [m["role"] for m in messages] == ["user", "assistant", "user"]
+    assert messages[1]["content"] == "It is 30 days."  # old citation numbers are removed
+    assert "Question: And for managers?" in messages[2]["content"]

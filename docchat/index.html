@@ -49,7 +49,9 @@
   <form class="row" id="ask">
     <input type="text" id="q" maxlength="2000" placeholder="What is the notice period if I resign?" aria-label="Question" required>
     <button>Ask</button>
+    <button type="button" class="plain" id="new-chat">New chat</button>
   </form>
+  <p class="muted" style="margin: 10px 0 0; font-size: 14px">Follow-up questions remember this chat. Start a new chat to change topic.</p>
 </section>
 
 <script>
@@ -60,7 +62,7 @@ const el = (tag, className, text) => {
   if (text) node.textContent = text;
   return node;
 };
-let turns = 0;
+let turns = 0, history = [];
 
 async function call(url, options) {
   let res;
@@ -134,7 +136,7 @@ function renderSources(sources, turn) {
 
 async function submit(event, work) {
   event.preventDefault();
-  const button = event.target.querySelector('button');
+  const button = event.target.querySelector('button:not([type=button])');
   button.disabled = true;
   try { await work(); } finally { button.disabled = false; }
 }
@@ -162,7 +164,7 @@ $('ask').addEventListener('submit', event => submit(event, async () => {
     const res = await call('/ask/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, history: history.slice(-5) }),
     });
     for await (const event of readEvents(res)) {
       if (event.type === 'error') throw new Error(event.detail);
@@ -175,10 +177,13 @@ $('ask').addEventListener('submit', event => submit(event, async () => {
         answer.className = 'answer';
         renderAnswer(answer, event.answer, sources, turn);
         block.append(...renderSources(sources, turn));
+        history.push({ question, answer: event.answer });
       }
     }
   } catch (error) { answer.className = 'answer'; show(answer, error.message, true); }
 }));
+
+$('new-chat').addEventListener('click', () => { history = []; $('chat').replaceChildren(); $('q').focus(); });
 
 refreshDocs().catch(() => {});
 </script>
