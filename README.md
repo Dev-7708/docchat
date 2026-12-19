@@ -58,8 +58,14 @@ python -m docchat ask "What is the notice period if I resign?"
 | `POST /ask` | Ask a question: `{"question": "...", "k": 4}`. Add `"history"` (earlier questions and answers) for a follow-up, or `"file"` to search one document |
 | `POST /ask/stream` | Same, but the answer arrives piece by piece as JSON lines |
 
-Interactive API docs are at `/docs`. To change the model, set `DOCCHAT_MODEL` (default `claude-opus-5-5`)
-or `DOCCHAT_EFFORT` (default `low`).
+Interactive API docs are at `/docs`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `DOCCHAT_MODEL` | `claude-opus-5-5` | Claude model that writes the answers |
+| `DOCCHAT_EFFORT` | `low` | How much effort the model spends |
+| `DOCCHAT_DAILY_LIMIT` | `0` (off) | Most questions answered per day, for all visitors together |
+| `DOCCHAT_DB_DIR` | `.chroma` | Where the index is stored |
 
 ## Search quality
 
@@ -119,4 +125,4 @@ They use a fake Claude client, so they need no API key. GitHub Actions runs them
 
 - Scanned PDFs need the optional OCR install: `pip install -r requirements-ocr.txt`. It takes about 2 seconds per page, reads at most 50 scanned pages per file, and can misread small or handwritten text. Its test runs only where OCR is installed, not on GitHub.
 - Answer scoring uses simple rules, so it can miss a wrong statement that sits next to a correct fact.
-- There are no user accounts. The app is meant to run locally, not on the public internet.
+- There are no user accounts, and everyone shares one index. For a public demo, set `DOCCHAT_DAILY_LIMIT` and also a spend limit on the API key itself: the daily count is kept in memory, so it resets when the server restarts.

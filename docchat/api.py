@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
+import threading
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 
 import anthropic
@@ -16,6 +19,10 @@ from . import rag
 from .rag import MissingCredentials, answer, stream_answer
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+# Each question costs money, so a public demo can cap questions per day (all visitors together). 0 = no cap.
+DAILY_LIMIT = int(os.environ.get("DOCCHAT_DAILY_LIMIT", "0"))
+_usage = {"day": None, "count": 0}
+_usage_lock = threading.Lock()
 
 app = FastAPI(title="DocChat", description="Chat with your documents using RAG and Claude")
 collection = get_collection()
@@ -91,8 +98,18 @@ def source_json(sources) -> list[dict]:
 
 
 def check_question(body: Question) -> None:
+    """Reject empty questions, and count this one against the daily limit."""
     if not body.question.strip():
         raise HTTPException(400, "Question is empty.")
+    if not DAILY_LIMIT:
+        return
+    with _usage_lock:
+        today = date.today()
+        if _usage["day"] != today:
+            _usage.update(day=today, count=0)
+        if _usage["count"] >= DAILY_LIMIT:
+            raise HTTPException(429, "This demo has reached today's question limit. Please try again tomorrow.")
+        _usage["count"] += 1
 
 
 @app.post("/ask")

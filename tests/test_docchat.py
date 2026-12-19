@@ -1,5 +1,6 @@
 import json
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -314,3 +315,20 @@ def test_scanned_pdf_is_read_with_ocr(collection, tmp_path):
     assert ingest_document(tmp_path / "scan.pdf", collection) == 1
     source = rag.retrieve(collection, "What is the meal allowance?", k=1)[0]
     assert "1,500" in source.text and source.label == "scan.pdf, page 1"
+
+
+def test_daily_question_limit(monkeypatch, collection):
+    monkeypatch.setattr(api, "collection", collection)
+    monkeypatch.setattr(api, "answer", lambda *args, **kwargs: rag.answer(*args, client=FakeClaude(), **kwargs))
+    monkeypatch.setattr(api, "DAILY_LIMIT", 2)
+    monkeypatch.setattr(api, "_usage", {"day": None, "count": 0})
+    web = TestClient(api.app)
+
+    def ask():
+        return web.post("/ask", json={"question": "leave?"}).status_code
+
+    assert [ask(), ask(), ask()] == [200, 200, 429]
+    assert web.post("/ask", json={"question": " "}).status_code == 400  # empty questions are not counted
+    assert web.post("/ask/stream", json={"question": "leave?"}).status_code == 429
+    monkeypatch.setitem(api._usage, "day", date(2000, 1, 1))  # a new day starts a new count
+    assert ask() == 200
