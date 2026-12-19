@@ -86,7 +86,7 @@ def test_answer_sends_numbered_sources_and_returns_citations(collection):
 
 def test_answer_without_documents_does_not_call_claude(collection):
     claude = FakeClaude()
-    assert "No documents" in rag.answer(collection, "anything", client=claude).text
+    assert "nothing to search" in rag.answer(collection, "anything", client=claude).text
     assert claude.calls == []
 
 
@@ -285,3 +285,15 @@ def test_word_and_text_files_are_indexed_without_page_numbers(collection, tmp_pa
     for name in ("broken.docx", "empty.txt", "photo.png"):
         with pytest.raises(UnreadableDocument):
             ingest_document(tmp_path / name, collection)
+
+
+def test_search_can_be_limited_to_one_document(monkeypatch, collection):
+    add_chunks(collection, [Chunk("Annual leave is 24 days.", "india.pdf", 1), Chunk("Annual leave is 28 days.", "uk.pdf", 1)])
+    assert [s.source for s in rag.retrieve(collection, "How much annual leave?", source="uk.pdf")] == ["uk.pdf"]
+    assert len(rag.retrieve(collection, "How much annual leave?")) == 2
+    assert rag.retrieve(collection, "How much annual leave?", source="missing.pdf") == []
+
+    monkeypatch.setattr(api, "collection", collection)
+    monkeypatch.setattr(api, "answer", lambda *args, **kwargs: rag.answer(*args, client=FakeClaude(), **kwargs))
+    sources = TestClient(api.app).post("/ask", json={"question": "leave?", "file": "india.pdf"}).json()["sources"]
+    assert [s["file"] for s in sources] == ["india.pdf"]

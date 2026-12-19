@@ -48,7 +48,7 @@ python -m docchat ask "What is the notice period if I resign?"
 | `POST /documents` | Upload and index a PDF, Word (.docx), .txt or .md file (up to 20 MB) |
 | `GET /documents` | List indexed files |
 | `DELETE /documents/{name}` | Remove a file from the index |
-| `POST /ask` | Ask a question: `{"question": "...", "k": 4}`. Add `"history"` (earlier questions and answers) for a follow-up |
+| `POST /ask` | Ask a question: `{"question": "...", "k": 4}`. Add `"history"` (earlier questions and answers) for a follow-up, or `"file"` to search one document |
 | `POST /ask/stream` | Same, but the answer arrives piece by piece as JSON lines |
 
 Interactive API docs are at `/docs`. To change the model, set `DOCCHAT_MODEL` (default `claude-opus-5-5`)

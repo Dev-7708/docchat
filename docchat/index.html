@@ -46,6 +46,10 @@
 <section>
   <h2>Questions</h2>
   <div id="chat" aria-live="polite"></div>
+  <div class="row" style="margin-bottom: 10px">
+    <label for="scope" class="muted">Search in</label>
+    <select id="scope"><option value="">All documents</option></select>
+  </div>
   <form class="row" id="ask">
     <input type="text" id="q" maxlength="2000" placeholder="What is the notice period if I resign?" aria-label="Question" required>
     <button>Ask</button>
@@ -94,6 +98,10 @@ function show(node, text, isError = false) {
 
 async function refreshDocs() {
   const docs = await (await call('/documents')).json();
+  const chosen = $('scope').value;
+  $('scope').replaceChildren(el('option', '', 'All documents'), ...docs.map(d => el('option', '', d.file)));
+  $('scope').firstChild.value = '';
+  $('scope').value = docs.some(d => d.file === chosen) ? chosen : '';
   $('docs').replaceChildren(...docs.map(d => {
     const li = el('li', '', `${d.file} (${d.chunks} ${d.chunks === 1 ? 'chunk' : 'chunks'}) `);
     const button = el('button', 'plain', 'Remove');
@@ -164,7 +172,7 @@ $('ask').addEventListener('submit', event => submit(event, async () => {
     const res = await call('/ask/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, history: history.slice(-5) }),
+      body: JSON.stringify({ question, history: history.slice(-5), file: $('scope').value || null }),
     });
     for await (const event of readEvents(res)) {
       if (event.type === 'error') throw new Error(event.detail);

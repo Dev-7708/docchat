@@ -30,9 +30,11 @@ class Question(BaseModel):
     question: str = Field(max_length=2000)
     k: int = Field(default=4, ge=1, le=20)
     history: list[Turn] = Field(default_factory=list, max_length=20)  # earlier turns, for follow-up questions
+    file: str | None = Field(default=None, max_length=255)  # search only this document
 
     def options(self) -> dict:
-        return {"k": self.k, "history": [rag.Turn(t.question, t.answer) for t in self.history]}
+        return {"k": self.k, "source": self.file,
+                "history": [rag.Turn(t.question, t.answer) for t in self.history]}
 
 
 # Plain `def` endpoints: FastAPI runs them in a worker thread, so indexing a large PDF

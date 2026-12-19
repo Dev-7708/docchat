@@ -54,13 +54,17 @@ class Answer:
     invalid_citations: list[int] = field(default_factory=list)  # cited numbers that match no source
 
 
-def retrieve(collection, question: str, k: int = 4, rerank: bool = True) -> list[Source]:
-    """Return the k most relevant chunks: vector search finds candidates, then a reranker orders them."""
-    total = collection.count()
+def retrieve(collection, question: str, k: int = 4, rerank: bool = True, source: str | None = None) -> list[Source]:
+    """Return the k most relevant chunks: vector search finds candidates, then a reranker orders them.
+
+    With source set, only that file is searched.
+    """
+    where = {"source": source} if source else None
+    total = len(collection.get(where=where, include=[])["ids"]) if where else collection.count()
     if total == 0:
         return []
     wanted = max(k, CANDIDATES) if rerank else k
-    result = collection.query(query_texts=[question], n_results=min(wanted, total))
+    result = collection.query(query_texts=[question], n_results=min(wanted, total), where=where)
     found = list(zip(result["documents"][0], result["metadatas"][0], result["distances"][0]))
     if rerank:
         found = [found[i] for i in best_first(question, [text for text, _, _ in found])]
@@ -79,7 +83,7 @@ def find_invalid_citations(text: str, sources: list[Source]) -> list[int]:
     return sorted(cited - {s.number for s in sources})
 
 
-NO_DOCUMENTS = "No documents have been added yet. Add one first."
+NO_DOCUMENTS = "There is nothing to search yet. Add a document first."
 
 
 def search_query(question: str, history: list[Turn] | None) -> str:
@@ -124,8 +128,8 @@ def _finish(message, sources: list[Source]) -> Answer:
 
 
 def answer(collection, question: str, client: anthropic.Anthropic | None = None, k: int = 4,
-           history: list[Turn] | None = None) -> Answer:
-    sources = retrieve(collection, search_query(question, history), k=k)
+           history: list[Turn] | None = None, source: str | None = None) -> Answer:
+    sources = retrieve(collection, search_query(question, history), k=k, source=source)
     if not sources:
         return Answer(NO_DOCUMENTS)
     client = client or anthropic.Anthropic()  # reads ANTHROPIC_API_KEY or an `ant auth login` profile
@@ -137,13 +141,14 @@ def answer(collection, question: str, client: anthropic.Anthropic | None = None,
 
 
 def stream_answer(collection, question: str, client: anthropic.Anthropic | None = None,
-                  k: int = 4, history: list[Turn] | None = None) -> Iterator[tuple[str, object]]:
+                  k: int = 4, history: list[Turn] | None = None,
+                  source: str | None = None) -> Iterator[tuple[str, object]]:
     """Like answer(), but yields progress: ("sources", list), ("text", piece)..., then ("answer", Answer).
 
     The final Answer is the one to keep: it has the checked citations, and replaces the text if the
     model declined.
     """
-    sources = retrieve(collection, search_query(question, history), k=k)
+    sources = retrieve(collection, search_query(question, history), k=k, source=source)
     if not sources:
         yield "answer", Answer(NO_DOCUMENTS)
         return
