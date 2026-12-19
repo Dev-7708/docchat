@@ -1,0 +1,2 @@
+pypdfium2==5.15.2
+rapidocr-onnxruntime==1.2.3

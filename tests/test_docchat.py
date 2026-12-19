@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from docx import Document
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw, ImageFont
 from reportlab.pdfgen import canvas
 
 from docchat import api, rag
@@ -297,3 +298,19 @@ def test_search_can_be_limited_to_one_document(monkeypatch, collection):
     monkeypatch.setattr(api, "answer", lambda *args, **kwargs: rag.answer(*args, client=FakeClaude(), **kwargs))
     sources = TestClient(api.app).post("/ask", json={"question": "leave?", "file": "india.pdf"}).json()["sources"]
     assert [s["file"] for s in sources] == ["india.pdf"]
+
+
+def test_scanned_pdf_is_read_with_ocr(collection, tmp_path):
+    pytest.importorskip("rapidocr_onnxruntime")  # optional: pip install -r requirements-ocr.txt
+    pytest.importorskip("pypdfium2")
+    image = Image.new("RGB", (1240, 600), "white")
+    ImageDraw.Draw(image).text((100, 150), "Meals are reimbursed up to INR 1,500 per day.", fill="black",
+                               font=ImageFont.load_default(40))
+    image.save(tmp_path / "page.png")
+    pdf = canvas.Canvas(str(tmp_path / "scan.pdf"), pagesize=(595, 288))
+    pdf.drawImage(str(tmp_path / "page.png"), 0, 0, 595, 288)
+    pdf.showPage()
+    pdf.save()
+    assert ingest_document(tmp_path / "scan.pdf", collection) == 1
+    source = rag.retrieve(collection, "What is the meal allowance?", k=1)[0]
+    assert "1,500" in source.text and source.label == "scan.pdf, page 1"

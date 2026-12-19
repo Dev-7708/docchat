@@ -110,6 +110,6 @@ They use a fake Claude client, so they need no API key. GitHub Actions runs them
 
 - Word and text files have no page numbers, so their citations name the file only.
 
-- Scanned PDFs are rejected because there is no OCR.
+- Scanned PDFs need the optional OCR install: `pip install -r requirements-ocr.txt`. It takes about 2 seconds per page, reads at most 50 scanned pages per file, and can misread small or handwritten text. Its test runs only where OCR is installed, not on GitHub.
 - Answer scoring uses simple rules, so it can miss a wrong statement that sits next to a correct fact.
 - There are no user accounts. The app is meant to run locally, not on the public internet.

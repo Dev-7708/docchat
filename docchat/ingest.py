@@ -11,7 +11,10 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from . import ocr
+
 COLLECTION = "docchat"
+
 DEFAULT_DB_DIR = Path(".chroma")
 
 
@@ -33,16 +36,21 @@ class Chunk:
 
 def read_pdf(path: Path) -> list[tuple[int, str]]:
     """Return (page_number, text) for every page that has text."""
-    pages = []
+    pages, without_text = [], []
     try:
         for number, page in enumerate(PdfReader(str(path)).pages, start=1):
             text = (page.extract_text() or "").strip()
             if text:
                 pages.append((number, text))
+            else:
+                without_text.append(number)
     except PyPdfError as exc:
         raise UnreadableDocument(f"{path.name} could not be read. It may be damaged or password protected.") from exc
+    if without_text and ocr.available():  # scanned pages are images, so read them with OCR
+        pages = sorted(pages + ocr.read_pages(path, without_text))
     if not pages:
-        raise UnreadableDocument(f"{path.name} has no text. Scanned PDFs need OCR first.")
+        hint = "" if ocr.available() else " If it is a scan, install OCR: pip install -r requirements-ocr.txt"
+        raise UnreadableDocument(f"{path.name} has no text.{hint}")
     return pages
 
 
