@@ -370,7 +370,7 @@ def test_free_mode_quotes_the_best_sentence_and_admits_weak_matches(monkeypatch,
 
     monkeypatch.setattr(api, "collection", collection)
     web = TestClient(api.app)
-    assert web.get("/status").json() == {"mode": "free", "documents": 1}
+    assert web.get("/status").json() == {"mode": "free", "documents": 1, "sample": True}
     assert web.post("/ask", json={"question": "How long is the notice period?"}).json()["mode"] == "free"
 
 
@@ -378,3 +378,15 @@ def test_split_sentences_joins_wrapped_lines_and_drops_headings():
     text = "Notice Period\nThe notice period is 30 days for staff\nand 60 days for managers. Laptops must be returned."
     assert rag.split_sentences(text) == ["The notice period is 30 days for staff and 60 days for managers.",
                                          "Laptops must be returned."]
+
+
+def test_web_page_assets_and_one_click_sample(monkeypatch, collection):
+    monkeypatch.setattr(api, "collection", collection)
+    web = TestClient(api.app)
+    page = web.get("/").text
+    for asset in ("/static/app.css", "/static/app.js"):
+        assert asset in page and web.get(asset).status_code == 200
+    assert web.post("/documents/sample").json()["file"] == "leave_policy.pdf"
+    assert web.get("/documents").json() == [{"file": "leave_policy.pdf", "chunks": 3}]
+    monkeypatch.setattr(api, "SAMPLE", Path("missing.pdf"))
+    assert web.post("/documents/sample").status_code == 404

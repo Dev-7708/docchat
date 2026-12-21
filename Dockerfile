@@ -4,6 +4,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY docchat docchat
+COPY sample_docs sample_docs
 
 RUN useradd --create-home app && mkdir /data && chown app /data
 USER app

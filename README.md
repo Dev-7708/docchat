@@ -6,7 +6,7 @@ DocChat is a retrieval-augmented generation (RAG) app. It finds the passages mos
 and asks Claude to answer **only from those passages**. When the documents don't contain the answer, the
 model is told to say so rather than guess.
 
-![DocChat answering a question in free mode, with the source passages shown](docs/screenshot.png)
+![DocChat answering two questions in free mode. The source passage is open on the right, with the quoted sentence highlighted.](docs/screenshot.png)
 
 **Highlights**
 
@@ -14,7 +14,7 @@ model is told to say so rather than guess.
 - **Checkable answers:** every claim links to its source file and page, and citations to sources that don't exist are flagged.
 - **Local search:** embeddings and reranking run on your machine. Only the question and the few matching passages go to the Claude API.
 - **Works without an API key:** free mode answers with the exact sentences from your documents. Add a Claude key for written answers.
-- **Three ways to use it:** web page, REST API and command line. The web page shows answers as they are written.
+- **Three ways to use it:** web page, REST API and command line. On the web page, clicking a citation opens the source passage with the quoted words highlighted.
 
 ## How it works
 
@@ -160,7 +160,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-29 tests cover free mode, chunking, re-uploads, damaged and scanned PDFs, Word and text files, citations, streaming,
+30 tests cover free mode, chunking, re-uploads, damaged and scanned PDFs, Word and text files, citations, streaming,
 follow-up questions, API errors, the daily limit, reranking and search quality.
 They use a fake Claude client, so they need no API key. GitHub Actions runs them on every push.
 

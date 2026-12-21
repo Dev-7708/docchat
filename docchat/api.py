@@ -12,6 +12,7 @@ from pathlib import Path
 import anthropic
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .ingest import READERS, UnreadableDocument, delete_document, get_collection, ingest_document, list_documents
@@ -19,6 +20,8 @@ from . import rag
 from .rag import MissingCredentials, answer, stream_answer
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+STATIC = Path(__file__).parent / "static"
+SAMPLE = Path(__file__).parent.parent / "sample_docs" / "leave_policy.pdf"  # a short, fictional HR policy
 # Each question costs money, so a public demo can cap questions per day (all visitors together). 0 = no cap.
 DAILY_LIMIT = int(os.environ.get("DOCCHAT_DAILY_LIMIT", "0"))
 _usage = {"day": None, "count": 0}
@@ -93,8 +96,8 @@ def explain(exc: Exception) -> tuple[int, str]:
 
 
 def source_json(sources) -> list[dict]:
-    return [{"n": s.number, "file": s.source, "page": s.page, "label": s.label, "excerpt": s.text[:300]}
-            for s in sources]
+    return [{"n": s.number, "file": s.source, "page": s.page, "label": s.label, "excerpt": s.text[:300],
+             "text": s.text} for s in sources]
 
 
 def check_question(body: Question) -> None:
@@ -149,9 +152,21 @@ def ask_stream(body: Question):
 @app.get("/status")
 def status():
     """free: answers are exact quotes and need no API key. claude: Claude writes the answers."""
-    return {"mode": rag.current_mode(), "documents": len(list_documents(collection))}
+    return {"mode": rag.current_mode(), "documents": len(list_documents(collection)), "sample": SAMPLE.exists()}
+
+
+@app.post("/documents/sample")
+def add_sample():
+    """Index the sample document that ships with the project, so the app can be tried in one click."""
+    if not SAMPLE.exists():
+        raise HTTPException(404, "The sample document is not installed.")
+    chunks = ingest_document(SAMPLE, collection)
+    return {"file": SAMPLE.name, "chunks_added": chunks, "total_chunks": collection.count()}
 
 
 @app.get("/", response_class=HTMLResponse)
 def home():
-    return (Path(__file__).parent / "index.html").read_text(encoding="utf-8")
+    return (STATIC / "index.html").read_text(encoding="utf-8")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
